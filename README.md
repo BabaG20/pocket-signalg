@@ -1,25 +1,33 @@
 # PocketSignalG
 
-Signal-only market analysis dashboard.
+Signal-only market analysis project for 1-minute candles and 60-second expiry.
 
-## Fixed rules
-- Chart timeframe: 1 minute
-- Expiry reference: 60 seconds
-- Signal outputs: CALL / PUT / WAIT
-- Minimum confirmation: EMA 9/21 trend + RSI 14 direction must agree
-- No trade execution, no martingale, no fabricated prices or performance statistics
-- No signal if feed is missing, stale, invalid, or unverified
+## Confirmed signal rule
+- CALL when EMA 9 > EMA 21 and RSI 14 > 50.
+- PUT when EMA 9 < EMA 21 and RSI 14 < 50.
+- WAIT when the two indicators disagree.
+- Only completed 1-minute candles are accepted.
+- At least 30 candles are required for the initial indicator history.
+- Feed timestamps must be fresh and sequential.
+- No signal when data is stale, missing, incomplete, irregular, or invalid.
 
-## Current build status
-This is the first local UI and deterministic signal-engine foundation. It is deliberately marked LIVE DATA UNAVAILABLE. It does not contain a connected Pocket Option feed or OTC feed. Provider connection must be implemented and verified server-side before real signals can be enabled.
+## Safety and data integrity
+- No order execution or account login.
+- No generated/random market prices or simulated signal output.
+- Live provider is NOT CONNECTED by default.
+- The ingestion endpoint is disabled unless a trusted server-side adapter is configured.
+- OTC price parity with Pocket Option must be tested before enabling any provider.
 
-## Run
-Open index.html in a browser. No dependencies are required for this initial shell.
+## Run local API
+```powershell
+python server.py
+```
+Then open http://127.0.0.1:8765/api/health. This starter API intentionally reports LIVE DATA UNAVAILABLE until a verified provider is integrated.
 
-## Next engineering steps
-1. Select and verify a legitimate market-data provider for the exact instrument and OTC/regular market.
-2. Implement a server-side WebSocket/REST adapter with secret storage, timestamp validation, candle completeness checks and stale-feed cutoff.
-3. Compare provider candles against the Pocket Option chart before enabling signal generation.
-4. Add signal persistence and result tracking only from verified expiry prices.
+## Run tests
+```powershell
+python -m unittest -v
+```
 
-Do not enter provider API secrets into the browser UI.
+## Current scope
+The dashboard is a first local UI shell. The Python signal engine and API boundary are the next foundation. Provider-specific WebSocket/API integration, authentication, persistent history, chart rendering, and deployment remain pending.
