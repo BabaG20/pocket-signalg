@@ -1,65 +1,62 @@
-"""Local API shell. No market provider is connected by default."""
+"""Local read-only API. Provider key stays on this PC, never in browser code."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
-import os
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+import json, os
 from signal_engine import evaluate_candles, unavailable
+from otcharts_provider import fetch_candles, ProviderError
 
-HOST = "127.0.0.1"
-PORT = int(os.environ.get("POCKETSIGNALG_PORT", "8765"))
-INGEST_ENABLED = os.environ.get("POCKETSIGNALG_INGEST_ENABLED", "false").lower() == "true"
-latest_payload = None
+HOST="127.0.0.1"
+PORT=int(os.environ.get("POCKETSIGNALG_PORT","8765"))
+
+def load_local_env():
+    path=Path(__file__).with_name(".env")
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line=line.strip()
+            if not line or line.startswith("#") or "=" not in line: continue
+            name,value=line.split("=",1)
+            if name.strip() and name.strip() not in os.environ:
+                os.environ[name.strip()]=value.strip().strip('"').strip("'")
+load_local_env()
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, status, payload):
-        body = json.dumps(payload).encode("utf-8")
+    def send_json(self,status,payload):
+        body=json.dumps(payload).encode("utf-8")
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type","application/json; charset=utf-8")
+        self.send_header("Content-Length",str(len(body)))
+        self.send_header("Cache-Control","no-store")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/api/health":
-            self._send(200, {"app": "PocketSignalG", "timeframe": "1m", "expiry_seconds": 60,
-                "live_data_available": False, "provider": None,
-                "message": "LIVE DATA UNAVAILABLE: no verified provider adapter is configured."})
-        elif self.path == "/api/signal":
-            result = unavailable("No verified live provider is connected.")
-            if INGEST_ENABLED and latest_payload is not None:
-                result = evaluate_candles(latest_payload.get("candles", []))
-            self._send(200, result.to_dict())
-        else:
-            self._send(404, {"error": "Not found"})
-
-    def do_POST(self):
-        global latest_payload
-        if self.path != "/api/ingest":
-            self._send(404, {"error": "Not found"})
+        parsed=urlparse(self.path)
+        if parsed.path=="/api/health":
+            configured=bool(os.environ.get("OTCHARTS_API_KEY"))
+            self.send_json(200,{"app":"PocketSignalG","timeframe":"1m","expiry_seconds":60,
+                "provider":"OTCharts" if configured else None,"live_data_available":False,
+                "message":"Key configured; request a symbol to validate feed." if configured
+                else "LIVE DATA UNAVAILABLE: OTCHARTS_API_KEY is not configured."})
             return
-        if not INGEST_ENABLED:
-            self._send(403, {"error": "Ingestion disabled until a trusted server-side provider adapter is configured."})
+        if parsed.path=="/api/signal":
+            symbol=parse_qs(parsed.query).get("symbol",["EURUSD_otc"])[0]
+            try:
+                market=fetch_candles(symbol)
+                result=evaluate_candles(market["candles"]).to_dict()
+                result.update({"symbol":symbol,"provider":market["provider"],"received_at":market["received_at"]})
+                self.send_json(200 if result["data_status"]=="VALIDATED" else 503,result)
+            except ProviderError as exc:
+                result=unavailable(str(exc)).to_dict()
+                result.update({"symbol":symbol,"provider":"OTCharts"})
+                self.send_json(503,result)
             return
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > 1_000_000:
-                raise ValueError("Invalid request size.")
-            payload = json.loads(self.rfile.read(length))
-            if not isinstance(payload, dict) or not isinstance(payload.get("candles"), list):
-                raise ValueError("Expected a candles array.")
-            result = evaluate_candles(payload["candles"])
-            if result.data_status != "VALIDATED":
-                self._send(422, result.to_dict())
-                return
-            latest_payload = payload
-            self._send(200, result.to_dict())
-        except (ValueError, json.JSONDecodeError) as error:
-            self._send(400, {"error": str(error)})
+        self.send_json(404,{"error":"Not found"})
 
-    def log_message(self, fmt, *args):
-        print("[PocketSignalG] " + fmt % args)
+    def log_message(self,fmt,*args):
+        print("[PocketSignalG] "+fmt%args)
 
-if __name__ == "__main__":
-    print(f"PocketSignalG API listening at http://{HOST}:{PORT}")
-    print("Live provider: NOT CONNECTED (signals remain WAIT)")
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+if __name__=="__main__":
+    print("PocketSignalG API at http://127.0.0.1:"+str(PORT))
+    print("OTCharts key configured:",bool(os.environ.get("OTCHARTS_API_KEY")))
+    ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
