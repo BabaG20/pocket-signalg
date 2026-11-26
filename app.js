@@ -1,4 +1,4 @@
-/* PocketSignalG: signal-only UI; no simulated candles or fallback provider. */
+/* PocketSignalG: signal-only dashboard. Never invent market data. */
 const $ = id => document.getElementById(id);
 let busy = false;
 
@@ -12,7 +12,7 @@ function showUnavailable(message) {
   $("lastPrice").textContent = "—";
   $("updatedAt").textContent = "—";
   $("sourceName").textContent = "Pocket Option browser bridge";
-  $("feedMessage").textContent = message;
+  $("feedMessage").textContent = message || "No verified 1-minute feed is connected.";
 }
 
 function showSignal(data) {
@@ -20,11 +20,12 @@ function showSignal(data) {
   $("statusText").textContent = validated ? "DATA VALIDATED" : "LIVE DATA UNAVAILABLE";
   $("statusDot").className = validated ? "dot green" : "dot red";
   $("sideStatus").textContent = validated ? "Validated" : "Awaiting verified feed";
-  $("signalState").innerHTML = '<span class="wait-icon">—</span><strong>' + (validated ? data.signal : "WAIT") + '</strong><small>' + data.reason + '</small>';
-  $("emaState").textContent = data.ema_trend || "No data";
-  $("rsiState").textContent = data.rsi_value == null ? "No data" : String(data.rsi_value);
+  const safeSignal = validated && ["CALL", "PUT", "WAIT"].includes(data.signal) ? data.signal : "WAIT";
+  $("signalState").innerHTML = '<span class="wait-icon">—</span><strong>' + safeSignal + '</strong><small>' + String(data.reason || "No signal reason supplied.") + '</small>';
+  $("emaState").textContent = validated ? (data.ema_trend || "Unavailable") : "No verified data";
+  $("rsiState").textContent = validated && data.rsi_value != null ? String(data.rsi_value) : "No verified data";
   $("sourceName").textContent = data.provider || "Pocket Option browser bridge";
-  $("feedMessage").textContent = data.reason;
+  $("feedMessage").textContent = data.reason || "Feed status unavailable.";
   $("updatedAt").textContent = data.received_at ? new Date(data.received_at * 1000).toLocaleTimeString() : "—";
   $("lastPrice").textContent = "—";
 }
@@ -35,7 +36,7 @@ async function checkHealth() {
     const health = await response.json();
     showUnavailable(health.message);
   } catch {
-    showUnavailable("Open http://127.0.0.1:8765 and make sure the local server is running.");
+    showUnavailable("Cannot reach local API. Confirm server.py is running.");
   }
 }
 
@@ -53,7 +54,7 @@ $("testFeed").addEventListener("click", async () => {
     const data = await response.json();
     showSignal(data);
   } catch {
-    showUnavailable("Could not reach the local API. Confirm server.py is running.");
+    showUnavailable("Could not reach local API. Confirm server.py is running.");
   } finally {
     busy = false;
     $("testFeed").disabled = false;
