@@ -1,30 +1,39 @@
 # PocketSignalG
 
-Signal-only market analysis for Pocket Option OTC: 1-minute candles, 60-second expiry.
+Signal-only Pocket Option market-analysis project.
 
-## Signal rule
-- CALL: EMA 9 > EMA 21 and RSI 14 > 50.
-- PUT: EMA 9 < EMA 21 and RSI 14 < 50.
-- WAIT: indicators disagree or market data is unavailable/invalid.
-- Requires at least 30 completed, sequential 1-minute candles.
-- Rejects stale, incomplete, irregular, or gapped data.
+## Fixed configuration
+- Timeframe: 1 minute
+- Signal expiry reference: 60 seconds
+- CALL: EMA 9 > EMA 21 and RSI 14 > 50
+- PUT: EMA 9 < EMA 21 and RSI 14 < 50
+- WAIT: indicators disagree or market data is unavailable/invalid
+- At least 30 completed sequential 1-minute candles are required.
+- Stale, incomplete, irregular, future-dated, or gapped data must be rejected.
 
-## Market data provider
-The read-only adapter uses OTCharts' documented Pocket Option OTC candle endpoint. Pocket Option does not publish a public developer API. OTCharts is independent, not affiliated with Pocket Option. It requires an OTCharts-issued key and does not use a Pocket Option SSID or login.
+## Browser data bridge
+The project uses a local Playwright Edge profile for manual Pocket Option login and read-only diagnostics. The browser profile is local and ignored by Git. No password, OTP, cookie, authorization header, SSID, or raw frame is copied to the project or transmitted.
 
-OTCharts documents a UTC+2 clock for Pocket Option candles and provides gap metadata. The adapter adjusts timestamps and blocks data when gaps are reported. Actual chart parity must still be checked against the Pocket Option chart before relying on signals.
+Current implementation status: the browser bridge diagnoses WebSocket and JSON response shapes only. It does not yet normalize candles into the signal engine. The dashboard therefore deliberately reports LIVE DATA UNAVAILABLE and WAIT until the actual feed format is identified and validated. Do not bypass this safety gate or invent candle data.
 
-## Configure the key locally
-1. Create an OTCharts account and API key at https://otcharts.com.
-2. Copy .env.example to .env.
-3. Put your key in .env as OTCHARTS_API_KEY=YOUR_KEY.
-4. Restart python server.py.
-5. Test http://127.0.0.1:8765/api/signal?symbol=EURUSD_otc.
+OTC instruments are broker-generated. The data feed must be compared with the visible Pocket Option chart before signals can be trusted.
 
-The free tier is limited: the provider documents 200 initial-month requests and no live stream. Never put the key in frontend JavaScript, GitHub, or chat. .env is ignored by Git.
+## Run locally
+```powershell
+python -m pip install -r requirements.txt
+python pocketoption_browser.py
+```
+Log in manually in the opened Edge window and open the desired OTC chart at 1M. Keep the bridge running.
 
-## Run
-    python server.py
-    python -m unittest -v
+In a second terminal:
+```powershell
+python server.py
+```
+Open http://127.0.0.1:8765.
 
-Read-only data and signals only. No Pocket Option login, SSID, trade execution, martingale, fake prices, or fabricated outcomes.
+## Tests
+```powershell
+python -m unittest -v
+```
+
+Read-only signals only. No order execution, martingale, guaranteed returns, fake prices, or fabricated results.

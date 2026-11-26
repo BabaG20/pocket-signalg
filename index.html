@@ -1,9 +1,56 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111217"><title>PocketSignalG</title><link rel="stylesheet" href="/styles.css"></head>
-<body><div class="shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">G</div><div><b>PocketSignalG</b><small>G ONE GLOBAL</small></div></div><nav><a class="active">◈ Dashboard</a><a>⌁ Signal history</a><a>⚙ Data settings</a></nav><div class="side-note"><span class="dot red" id="statusDot"></span><div><b>Data feed</b><small id="sideStatus">Not connected</small></div></div></aside>
-<main><header><div><p class="eyebrow">MARKET INTELLIGENCE</p><h1>Signal Dashboard</h1><p class="muted">One-minute analysis · 60-second expiry</p></div><div class="status-pill"><span class="dot red"></span><span id="statusText">LIVE DATA UNAVAILABLE</span></div></header>
-<section class="stats"><article><label>TIMEFRAME</label><strong>1 MIN</strong></article><article><label>EXPIRY</label><strong>60 SEC</strong></article><article><label>MARKET</label><strong id="marketName">EUR/USD OTC</strong></article><article><label>LAST PRICE</label><strong id="lastPrice">—</strong></article></section>
-<section class="main-grid"><article class="panel chart-panel"><div class="panel-head"><div><h2>Live market feed</h2><p class="muted">Provider candles are checked on request; no simulated prices.</p></div><select id="pair"><option value="EURUSD_otc">EUR/USD OTC</option><option value="GBPUSD_otc">GBP/USD OTC</option><option value="USDJPY_otc">USD/JPY OTC</option><option value="BTCUSD_otc">BTC/USD OTC</option><option value="AUDUSD_otc">AUD/USD OTC</option></select></div><div class="empty-chart"><div class="pulse-icon">⌁</div><h3>Request a live market snapshot</h3><p>Data is read from the provider only when you press Get live signal.</p></div><div class="chart-foot"><span>Source: <b id="sourceName">OTCharts</b></span><span>Updated: <b id="updatedAt">—</b></span></div></article>
-<article class="panel signal-panel"><div class="panel-head"><div><h2>Current signal</h2><p class="muted">2-indicator confirmation</p></div><span class="tag">1M / 60s</span></div><div class="signal-wait" id="signalState"><span class="wait-icon">Ⅱ</span><strong>WAIT</strong><small>Live data is not connected</small></div><div class="rule"><span>EMA 9 / 21</span><b id="emaState">No data</b></div><div class="rule"><span>RSI 14</span><b id="rsiState">No data</b></div><div class="rule"><span>Signal rule</span><b>2 confirmations</b></div><p class="disclaimer">Signals are analytical outputs, not guarantees. No trades are executed.</p></article></section>
-<section class="panel setup"><div class="panel-head"><div><h2>OTCharts data connection</h2><p class="muted">Read-only Pocket Option OTC candles. API key remains on this PC.</p></div><span class="tag gold">LOCAL KEY REQUIRED</span></div><div class="setup-grid"><p class="help">Create your OTCharts API key, save it in the local .env file, then request a market snapshot. Never paste the key into this dashboard or chat.</p><button id="testFeed">Get live signal</button></div><p class="help">The provider's free tier has limited requests and no live stream. OTC prices are broker-generated; verify the selected pair and prices against your Pocket Option chart.</p><div id="feedMessage" class="feed-message">LIVE DATA UNAVAILABLE: configure the provider key locally.</div></section>
-<footer>POCKETSIGNALG <span>·</span> 1M timeframe <span>·</span> 60-second expiry <span>·</span> Signal-only mode</footer></main></div><script src="/app.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111217">
+  <title>PocketSignalG — 1M Signal Dashboard</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">G</div><div><b>PocketSignalG</b><small>G ONE GLOBAL</small></div></div>
+    <nav><a class="active">Dashboard</a><a>Signal history</a><a>Data settings</a></nav>
+    <div class="side-note"><span class="dot red" id="statusDot"></span><div><b>Data feed</b><small id="sideStatus">Awaiting verified feed</small></div></div>
+  </aside>
+  <main>
+    <header>
+      <div><p class="eyebrow">MARKET INTELLIGENCE</p><h1>Signal Dashboard</h1><p class="muted">1-minute timeframe · 60-second expiry</p></div>
+      <div class="status-pill"><span class="dot red"></span><span id="statusText">LIVE DATA UNAVAILABLE</span></div>
+    </header>
+    <section class="stats">
+      <article><label>TIMEFRAME</label><strong>1 MIN</strong></article>
+      <article><label>EXPIRY</label><strong>60 SEC</strong></article>
+      <article><label>MARKET</label><strong id="marketName">EUR/USD OTC</strong></article>
+      <article><label>LAST PRICE</label><strong id="lastPrice">—</strong></article>
+    </section>
+    <section class="main-grid">
+      <article class="panel chart-panel">
+        <div class="panel-head"><div><h2>Market data connection</h2><p class="muted">Read-only browser bridge; no fabricated candles.</p></div>
+          <select id="pair"><option value="EURUSD_otc">EUR/USD OTC</option><option value="GBPUSD_otc">GBP/USD OTC</option><option value="USDJPY_otc">USD/JPY OTC</option><option value="BTCUSD_otc">BTC/USD OTC</option><option value="AUDUSD_otc">AUD/USD OTC</option></select>
+        </div>
+        <div class="empty-chart"><div class="pulse-icon">◎</div><h3>Waiting for verified market feed</h3><p>The browser bridge must identify and validate completed 1-minute candles before signals are enabled.</p></div>
+        <div class="chart-foot"><span>Source: <b id="sourceName">Pocket Option browser bridge</b></span><span>Updated: <b id="updatedAt">—</b></span></div>
+      </article>
+      <article class="panel signal-panel">
+        <div class="panel-head"><div><h2>Current signal</h2><p class="muted">EMA 9/21 + RSI 14</p></div><span class="tag">1M / 60s</span></div>
+        <div class="signal-wait" id="signalState"><span class="wait-icon">—</span><strong>WAIT</strong><small>Signal generation is blocked</small></div>
+        <div class="rule"><span>EMA 9 / 21</span><b id="emaState">No verified data</b></div>
+        <div class="rule"><span>RSI 14</span><b id="rsiState">No verified data</b></div>
+        <div class="rule"><span>Signal rule</span><b>2 confirmations</b></div>
+        <p class="disclaimer">Analytical signals only. No orders are placed and no outcome is guaranteed.</p>
+      </article>
+    </section>
+    <section class="panel setup">
+      <div class="panel-head"><div><h2>Browser bridge status</h2><p class="muted">Pocket Option browser session remains local to this PC.</p></div><span class="tag gold">READ-ONLY</span></div>
+      <div class="setup-grid"><p class="help">The Playwright bridge is currently diagnostic. We must identify the real candle message format, confirm the selected symbol and 1-minute interval, and validate at least 30 completed candles before enabling CALL or PUT.</p><button id="testFeed">Check signal readiness</button></div>
+      <p class="help">Do not share passwords, OTPs, cookies, SSIDs or browser session files. OTC prices are broker-generated; chart parity must be checked before trusting any signal.</p>
+      <div id="feedMessage" class="feed-message">Waiting for a verified Pocket Option candle adapter.</div>
+    </section>
+    <footer>POCKETSIGNALG · 1M timeframe · 60-second expiry · Signal-only mode</footer>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
