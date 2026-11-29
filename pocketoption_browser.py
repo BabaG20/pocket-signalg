@@ -109,7 +109,7 @@ def main():
         if not page.url or "pocketoption.com" not in page.url:
             page.goto(START_URL, wait_until="domcontentloaded", timeout=60000)
         log("[READY]", safe_url(page.url))
-        log("Open the desired OTC instrument and keep the chart at 1-minute timeframe.")
+        log("Open a REAL (non-OTC) market instrument and keep the chart at 1-minute timeframe. OTC instruments are excluded.")
         try:
             while any(not p.is_closed() for p in context.pages):
                 time.sleep(1)

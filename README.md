@@ -16,14 +16,14 @@ The project uses a local Playwright Edge profile for manual Pocket Option login 
 
 Current implementation status: the browser bridge diagnoses WebSocket and JSON response shapes only. It does not yet normalize candles into the signal engine. The dashboard therefore deliberately reports LIVE DATA UNAVAILABLE and WAIT until the actual feed format is identified and validated. Do not bypass this safety gate or invent candle data.
 
-OTC instruments are broker-generated. The data feed must be compared with the visible Pocket Option chart before signals can be trusted.
+Only real (non-OTC) market instruments are in scope. OTC instruments are excluded. The data feed must be compared with the visible Pocket Option chart before signals can be trusted.
 
 ## Run locally
 ```powershell
 python -m pip install -r requirements.txt
 python pocketoption_browser.py
 ```
-Log in manually in the opened Edge window and open the desired OTC chart at 1M. Keep the bridge running.
+Log in manually in the opened Edge window and open a real (non-OTC) market chart at 1M. Keep the bridge running.
 
 In a second terminal:
 ```powershell
