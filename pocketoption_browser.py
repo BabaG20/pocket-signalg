@@ -1,4 +1,4 @@
-﻿"""Read-only Pocket Option Playwright bridge.
+"""Read-only Pocket Option Playwright bridge.
 
 The user logs in manually or uses credentials saved in Windows Credential Manager.
 The bridge never reads, stores or logs cookies, tokens, SSIDs or raw market frames.
@@ -196,14 +196,56 @@ def main():
         for existing in context.pages:
             attach_page(existing)
         page = context.pages[0] if context.pages else context.new_page()
-        if not page.url or page.url.startswith("about:") or "pocketoption.com" not in page.url:
-            page.goto(START_URL, wait_until="domcontentloaded", timeout=60000)
-        write_bridge_state(state="WAITING_FOR_MARKET", ready_at=time.time())
-        log("[READY]", safe_url(page.url))
-        attempt_auto_login(page)
+        # Keep the bridge alive if Pocket Option is temporarily unreachable.
+        # The previous unconditional page.goto() raised on timeout and left the
+        # API stuck in STARTING. Retry navigation without terminating capture.
+        loaded = "pocketoption.com" in (urlsplit(page.url).hostname or "")
+        if not loaded:
+            try:
+                page.goto(START_URL, wait_until="domcontentloaded", timeout=20000)
+                loaded = "pocketoption.com" in (urlsplit(page.url).hostname or "")
+            except Exception:
+                write_bridge_state(
+                    state="WAITING_FOR_MARKET",
+                    ready_at=time.time(),
+                    reason="Pocket Option page is unreachable; bridge will retry automatically.",
+                )
+                log("[WAIT] Pocket Option did not respond; bridge remains active and will retry.")
+        if loaded:
+            write_bridge_state(state="WAITING_FOR_MARKET", ready_at=time.time(), reason=None)
+            log("[READY]", safe_url(page.url))
+            attempt_auto_login(page)
+        next_retry = time.time() + 30
+        login_attempted = loaded
         try:
             while any(not item.is_closed() for item in context.pages):
                 time.sleep(1)
+                if page.is_closed():
+                    continue
+                current_host = (urlsplit(page.url).hostname or "").lower()
+                if "pocketoption.com" in current_host and not login_attempted:
+                    write_bridge_state(state="WAITING_FOR_MARKET", ready_at=time.time(), reason=None)
+                    log("[READY]", safe_url(page.url))
+                    attempt_auto_login(page)
+                    login_attempted = True
+                elif current_host not in ("",) and "pocketoption.com" not in current_host:
+                    login_attempted = False
+                if current_host in ("",) and time.time() >= next_retry:
+                    try:
+                        page.goto(START_URL, wait_until="domcontentloaded", timeout=20000)
+                        current_host = (urlsplit(page.url).hostname or "").lower()
+                        if "pocketoption.com" in current_host:
+                            write_bridge_state(state="WAITING_FOR_MARKET", ready_at=time.time(), reason=None)
+                            log("[READY]", safe_url(page.url))
+                            attempt_auto_login(page)
+                            login_attempted = True
+                    except Exception:
+                        write_bridge_state(
+                            state="WAITING_FOR_MARKET",
+                            reason="Pocket Option remains unreachable; automatic retry is active.",
+                        )
+                        log("[WAIT] Pocket Option still unreachable; next retry in 30 seconds.")
+                    next_retry = time.time() + 30
         except KeyboardInterrupt:
             pass
         finally:
