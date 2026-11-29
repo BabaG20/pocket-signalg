@@ -29,7 +29,6 @@ def validate_normalized_feed(payload: Any, now: float)->FeedValidation:
     if payload.get("timeframe")!=TIMEFRAME: return FeedValidation(False,"Only a 1-minute feed is accepted.")
     symbol=payload.get("symbol")
     if not isinstance(symbol,str) or not symbol.strip(): return FeedValidation(False,"A verified instrument symbol is required.")
-    if "_otc" in symbol.lower() or "otc" in symbol.lower(): return FeedValidation(False,"OTC instruments are excluded.",symbol)
     raw=payload.get("candles")
     if not isinstance(raw,list) or len(raw)<MIN_CANDLES: return FeedValidation(False,f"At least {MIN_CANDLES} completed 1-minute candles are required.",symbol)
     rows=[]

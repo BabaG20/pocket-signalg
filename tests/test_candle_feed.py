@@ -21,9 +21,11 @@ class CandleFeedTests(unittest.TestCase):
         self.assertEqual(result.symbol, "EUR/USD")
         self.assertEqual(len(result.candles), 30)
 
-    def test_rejects_otc_symbol(self):
-        data = sample(); data["symbol"] = "EUR/USD OTC"
-        self.assertFalse(validate_normalized_feed(data, NOW).ok)
+    def test_accepts_otc_symbol_with_valid_candles(self):
+        data = sample(); data["symbol"] = "EURUSD_otc"
+        result = validate_normalized_feed(data, NOW)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.symbol, "EURUSD_otc")
 
     def test_rejects_wrong_timeframe(self):
         data = sample(); data["timeframe"] = "5m"

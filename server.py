@@ -32,8 +32,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         p=urlparse(self.path); q=parse_qs(p.query); uid=self.user_id()
         if p.path=="/api/health":
-            self.send_json(200,{"app":"PocketSignalG","timeframe":"1m","expiry_seconds":60,"market_scope":"REAL_ONLY",
-              "live_data_available":False,"bridge_state":"DIAGNOSTIC_ONLY","provider":"Pocket Option browser bridge",
+            self.send_json(200,{"app":"PocketSignalG","timeframe":"1m","expiry_seconds":60,"market_scope":"REAL_AND_OTC",
+              "live_data_available":False,"bridge_state":"DIAGNOSTIC_ONLY","provider":"Pocket Option browser bridge + OTCharts OTC adapter",
               "message":"Live feed is not yet normalized and chart-verified. Signals remain blocked until then.",
               "modules":{"multi_strategy":"READY_FOR_VALIDATED_CANDLES","backtesting":"READY","history":"READY",
               "analytics":"READY","fundamental":"PROVIDER_REQUIRED","ai":"PROVIDER_REQUIRED","notifications":"QUEUE_READY",
@@ -41,8 +41,8 @@ class Handler(BaseHTTPRequestHandler):
         if p.path=="/api/signal":
             symbol=q.get("symbol",[""])[0]
             candles=core.get_candles(symbol,500) if symbol else []
-            if not candles or "_otc" in symbol.lower():
-                result=unavailable("No verified real-market 1-minute feed for this symbol. CALL/PUT are blocked.")
+            if not candles:
+                result=unavailable("No verified 1-minute feed for this symbol. CALL/PUT are blocked.")
                 self.send_json(503,{**result.to_dict(),"symbol":symbol or "unselected","provider":"Pocket Option"}); return
             # Freshness, complete candle and strict continuity are rechecked at decision time.
             from candle_feed import validate_normalized_feed
@@ -68,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
             rows=core.get_candles(symbol,500) if symbol else []
             self.send_json(200,{"symbol":symbol,"timeframe":"1m","items":rows}); return
         if p.path=="/api/scanner":
-            with core.db() as con: rows=con.execute("SELECT symbol,market_type,enabled FROM symbols WHERE enabled=1 AND market_type='REAL' ORDER BY symbol").fetchall()
+            with core.db() as con: rows=con.execute("SELECT symbol,market_type,enabled FROM symbols WHERE enabled=1 ORDER BY market_type,symbol").fetchall()
             self.send_json(200,{"items":[dict(r) for r in rows],"status":"WAITING_FOR_VERIFIED_FEED"}); return
         if p.path=="/api/notifications":
             with core.db() as con: rows=con.execute("SELECT id,channel,title,body,status,created_at FROM notifications WHERE user_id IS ? ORDER BY created_at DESC LIMIT 100",(uid,)).fetchall()
@@ -97,17 +97,26 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200,{"token":core.issue_token(user),"user_id":user})
         if p.path=="/api/backtest":
             symbol=str(data.get("symbol",""))
-            if "_otc" in symbol.lower() or "otc" in symbol.lower(): return self.send_json(400,{"error":"OTC is excluded."})
             candles=core.get_candles(symbol,2000)
-            if len(candles)<52: return self.send_json(422,{"error":"At least 52 stored, verified real-market candles are required."})
+            if len(candles)<52: return self.send_json(422,{"error":"At least 52 stored, verified 1-minute candles are required."})
             return self.send_json(200,core.run_backtest(candles,uid,symbol))
         if p.path=="/api/notifications/test":
             try:
                 core.enqueue_notification(uid,str(data.get("channel","dashboard")),str(data.get("title","PocketSignalG")),str(data.get("body","Notification test")))
                 return self.send_json(202,{"status":"QUEUED","message":"Notification queued; delivery adapter must be configured."})
             except Exception as e: return self.send_json(400,{"error":str(e)})
+        if p.path=="/api/otc/sync":
+            try:
+                from otcharts_provider import fetch_candles
+                symbol=str(data.get("symbol","EURUSD_otc"))
+                if "otc" not in symbol.lower(): return self.send_json(400,{"error":"Select an OTC instrument."})
+                payload=fetch_candles(symbol,limit=120)
+                count=core.save_candles(symbol,payload,provider="OTCharts OTC")
+                return self.send_json(202,{"symbol":symbol,"market_type":"OTC","accepted":count,"status":"VALIDATED"})
+            except Exception as e:
+                return self.send_json(502,{"error":str(e),"status":"FEED_NOT_AVAILABLE"})
         if p.path=="/api/market/ingest":
-            # Internal adapter endpoint: accept only normalized REAL market candles.
+            # Internal adapter endpoint: accept normalized REAL or OTC candles.
             ingest_key=os.getenv("POCKETSIGNALG_INGEST_KEY")
             if not ingest_key:
                 return self.send_json(503,{"error":"Market ingestion is disabled until POCKETSIGNALG_INGEST_KEY is configured."})
@@ -115,7 +124,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(403,{"error":"Ingest key rejected."})
             try:
                 symbol=str(data.get("symbol",""))
-                if "_otc" in symbol.lower() or "otc" in symbol.lower(): raise ValueError("OTC is excluded.")
                 count=core.save_candles(symbol,{"symbol":symbol,"timeframe":data.get("timeframe"),"candles":data.get("candles")},str(data.get("provider","Pocket Option")))
                 return self.send_json(202,{"accepted":count,"symbol":symbol,"status":"VALIDATED"})
             except Exception as e: return self.send_json(422,{"error":str(e)})

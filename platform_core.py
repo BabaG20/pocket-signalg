@@ -13,14 +13,14 @@ DB_PATH = Path(os.getenv("POCKETSIGNALG_DB", ROOT / "pocketsignalg.sqlite3"))
 TOKEN_SECRET = os.getenv("POCKETSIGNALG_TOKEN_SECRET", "")
 TIMEFRAME = "1m"
 EXPIRY_SECONDS = 60
-REAL_MARKET_ONLY = True
+REAL_MARKET_ONLY = False
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at REAL NOT NULL, role TEXT NOT NULL DEFAULT 'user');
 CREATE TABLE IF NOT EXISTS user_settings(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, settings_json TEXT NOT NULL DEFAULT '{}', updated_at REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS symbols(id INTEGER PRIMARY KEY, symbol TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL, market_type TEXT NOT NULL CHECK(market_type='REAL'), enabled INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS symbols(id INTEGER PRIMARY KEY, symbol TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL, market_type TEXT NOT NULL CHECK(market_type IN ('REAL','OTC')), enabled INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS candles(id INTEGER PRIMARY KEY, symbol TEXT NOT NULL, timeframe TEXT NOT NULL, open_time REAL NOT NULL, close_time REAL NOT NULL, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL, provider TEXT NOT NULL, UNIQUE(symbol,timeframe,close_time));
 CREATE INDEX IF NOT EXISTS idx_candles_symbol_time ON candles(symbol,timeframe,close_time);
 CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, symbol TEXT NOT NULL, direction TEXT NOT NULL CHECK(direction IN ('CALL','PUT','WAIT')), timeframe TEXT NOT NULL, expiry_seconds INTEGER NOT NULL, entry_price REAL, entry_time REAL, confidence REAL NOT NULL, strategy_votes TEXT NOT NULL, reasons TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE', outcome TEXT, expiry_price REAL, created_at REAL NOT NULL, resolved_at REAL);
@@ -46,6 +46,14 @@ def db():
 def init_db():
     with db() as con:
         con.executescript(SCHEMA)
+        sql = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='symbols'").fetchone()[0]
+        if "market_type='REAL'" in sql or "market_type IN ('REAL')" in sql:
+            con.execute("ALTER TABLE symbols RENAME TO symbols_legacy")
+            con.execute("""CREATE TABLE symbols(
+                id INTEGER PRIMARY KEY, symbol TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL,
+                market_type TEXT NOT NULL CHECK(market_type IN ('REAL','OTC')), enabled INTEGER NOT NULL DEFAULT 1)""")
+            con.execute("INSERT INTO symbols(id,symbol,display_name,market_type,enabled) SELECT id,symbol,display_name,'REAL',enabled FROM symbols_legacy")
+            con.execute("DROP TABLE symbols_legacy")
 
 def _now(): return time.time()
 
@@ -164,8 +172,11 @@ def analyse(candles: list[dict[str,Any]], news_blocked=False, min_confidence=65)
     else: reason=f"{sum(v['side']==side for v in votes)} strategy confirmations support {side}."
     return {"signal":side,"reason":reason,"data_status":"VALIDATED","confidence":round(confidence,2),"indicators":ind,"votes":votes,"timeframe":TIMEFRAME,"expiry_seconds":EXPIRY_SECONDS}
 
+def market_type_for(symbol: str) -> str:
+    return "OTC" if "otc" in symbol.lower() else "REAL"
+
 def save_candles(symbol: str, payload: dict, provider="Pocket Option") -> int:
-    if "_otc" in symbol.lower() or "otc" in symbol.lower(): raise ValueError("OTC symbols are disabled.")
+    market_type = market_type_for(symbol)
     from candle_feed import validate_normalized_feed
     result=validate_normalized_feed(payload,_now())
     if not result.ok: raise ValueError(result.reason)
@@ -175,11 +186,10 @@ def save_candles(symbol: str, payload: dict, provider="Pocket Option") -> int:
             cur=con.execute("""INSERT OR IGNORE INTO candles(symbol,timeframe,open_time,close_time,open,high,low,close,volume,provider)
             VALUES(?,?,?,?,?,?,?,?,?,?)""",(symbol,TIMEFRAME,c["close_time"]-60,c["close_time"],c["open"],c["high"],c["low"],c["close"],c.get("volume"),provider))
             inserted+=cur.rowcount
-        con.execute("INSERT OR IGNORE INTO symbols(symbol,display_name,market_type) VALUES(?,?,'REAL')",(symbol,symbol))
+        con.execute("INSERT INTO symbols(symbol,display_name,market_type) VALUES(?,?,?) ON CONFLICT(symbol) DO UPDATE SET market_type=excluded.market_type,enabled=1",(symbol,symbol,market_type))
     return inserted
 
 def get_candles(symbol: str, limit=500) -> list[dict]:
-    if "_otc" in symbol.lower() or "otc" in symbol.lower(): return []
     with db() as con:
         rows=con.execute("SELECT * FROM candles WHERE symbol=? AND timeframe=? ORDER BY close_time DESC LIMIT ?",(symbol,TIMEFRAME,min(max(int(limit),1),2000))).fetchall()
     return [dict(r) for r in reversed(rows)]
@@ -244,6 +254,6 @@ def enqueue_notification(user_id: int | None, channel: str, title: str, body: st
     with db() as con: con.execute("INSERT INTO notifications(user_id,channel,title,body,created_at) VALUES(?,?,?,?,?)",(user_id,channel,title[:160],body[:2000],_now()))
 
 def dashboard_summary(user_id: int | None=None) -> dict:
-    return {"market_scope":"REAL_ONLY","timeframe":TIMEFRAME,"expiry_seconds":EXPIRY_SECONDS,"performance":performance(user_id),
+    return {"market_scope":"REAL_AND_OTC","timeframe":TIMEFRAME,"expiry_seconds":EXPIRY_SECONDS,"performance":performance(user_id),
       "feed_state":"WAITING_FOR_VERIFIED_PROVIDER","ai_state":"DISABLED_UNTIL_PROVIDER_CONFIGURED",
       "fundamental_state":"EVENTS_REQUIRE_CONFIGURED_PROVIDER","execution_mode":"SIGNAL_ONLY"}
