@@ -1,4 +1,4 @@
-"""Read-only Pocket Option Playwright bridge.
+﻿"""Read-only Pocket Option Playwright bridge.
 
 The user logs in manually. The bridge never reads, stores or logs credentials,
 cookies, tokens, SSIDs or raw market frames. It only forwards explicitly
@@ -102,21 +102,28 @@ def main():
 
             def on_ws(ws):
                 url = safe_url(ws.url)
-                if "pocketoption.com" not in url.lower() or url in seen_ws:
+                host = (urlsplit(ws.url).hostname or "").lower()
+                if url in seen_ws:
                     return
                 seen_ws.add(url)
-                log("[WS OPEN]", url)
+                # Diagnostic only: hostname; never log query strings or frame contents.
+                log("[WS SEEN]", host or "unknown-host")
+                if "pocketoption.com" not in host:
+                    return
+                log("[WS OPEN]", host)
                 ws.on("framereceived", lambda payload: process_market_message(payload, "websocket"))
-                ws.on("close", lambda: log("[WS CLOSED]", url))
-            page.on("websocket", on_ws)
+                ws.on("close", lambda: log("[WS CLOSED]", host))
 
             def on_response(response):
                 try:
                     if response.request.resource_type not in ("xhr", "fetch"):
                         return
-                    if "pocketoption.com" not in urlsplit(response.url).netloc.lower():
-                        return
-                    if "json" not in response.headers.get("content-type", "").lower():
+                    host = (urlsplit(response.url).hostname or "").lower()
+                    ctype = response.headers.get("content-type", "").split(";")[0].lower()
+                    # Diagnostic only: hostname, resource type and MIME type; no URL path, query or body.
+                    if host:
+                        log("[HTTP SEEN]", host, response.request.resource_type, ctype or "unknown-type")
+                    if "pocketoption.com" not in host or "json" not in ctype:
                         return
                     process_market_message(response.json(), "http-json")
                 except Exception:
@@ -143,3 +150,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

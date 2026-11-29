@@ -124,18 +124,55 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"symbol": symbol, "timeframe": "1m", "items": rows})
             return
         if p.path == "/api/scanner":
-            with core.db() as con:
-                rows = con.execute("""SELECT s.symbol,s.market_type,s.enabled,COUNT(c.id) candle_count,
-                    MAX(c.close_time) last_candle FROM symbols s LEFT JOIN candles c
-                    ON c.symbol=s.symbol AND c.timeframe='1m'
-                    WHERE s.enabled=1 GROUP BY s.symbol ORDER BY s.market_type,s.symbol""").fetchall()
+            # Universe is taken from the app's REAL/OTC instrument selector.
+            # Every listed pair is returned, but only validated broker candles
+            # can produce a CALL/PUT; missing or stale feeds remain WAIT.
+            html = (ROOT / "index.html").read_text(encoding="utf-8")
+            universe = list(dict.fromkeys(re.findall(r'<option\s+value="([A-Za-z0-9_./-]+)"', html)))
             now = time.time()
             items = []
-            for row in rows:
-                item = dict(row)
-                item["feed_fresh"] = bool(item["last_candle"] and now - item["last_candle"] <= 100)
+            from candle_feed import validate_normalized_feed
+            for symbol in universe:
+                candles = core.get_candles(symbol, 500)
+                last_candle = candles[-1]["close_time"] if candles else None
+                fresh = bool(last_candle and now - float(last_candle) <= 100)
+                item = {
+                    "symbol": symbol,
+                    "market_type": core.market_type_for(symbol),
+                    "enabled": True,
+                    "candle_count": len(candles),
+                    "last_candle": last_candle,
+                    "feed_fresh": fresh,
+                    "scan_status": "WAITING_FOR_BROKER_DATA",
+                    "signal": "WAIT",
+                    "reason": "No fresh verified Pocket Option candles for this pair."
+                }
+                if len(candles) >= 50 and fresh:
+                    payload = {"symbol": symbol, "timeframe": "1m", "candles": [
+                        {k: c[k] for k in ("open", "high", "low", "close", "close_time")} | {"complete": True}
+                        for c in candles[-500:]
+                    ]}
+                    checked = validate_normalized_feed(payload, now)
+                    if checked.ok:
+                        result = core.analyse(list(checked.candles))
+                        item.update({
+                            "scan_status": "SCANNED_VALIDATED",
+                            "signal": result["signal"],
+                            "reason": result["reason"],
+                            "confidence": result.get("confidence", 0)
+                        })
+                    else:
+                        item.update({"scan_status": "DATA_REJECTED", "reason": checked.reason})
+                elif candles:
+                    item.update({"scan_status": "STALE_OR_INSUFFICIENT", "reason": "Need at least 50 fresh, completed 1-minute candles."})
                 items.append(item)
-            self.send_json(200, {"items": items, "selected_symbol": selected_symbol()})
+            self.send_json(200, {
+                "items": items,
+                "selected_symbol": selected_symbol(),
+                "total_pairs": len(items),
+                "validated_pairs": sum(x["scan_status"] == "SCANNED_VALIDATED" for x in items),
+                "waiting_pairs": sum(x["scan_status"] != "SCANNED_VALIDATED" for x in items)
+            })
             return
         if p.path == "/api/notifications":
             with core.db() as con:
