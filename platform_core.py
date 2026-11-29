@@ -201,9 +201,17 @@ def news_blackout(currencies: list[str], before=900, after=900) -> tuple[bool,li
     return bool(rows),[dict(r) for r in rows]
 
 def record_signal(user_id: int | None, symbol: str, result: dict, entry: float | None) -> int:
+    now = _now()
     with db() as con:
+        # Polling the same still-open 1m candle must not create duplicate signals.
+        existing = con.execute(
+            "SELECT id FROM signals WHERE symbol=? AND created_at>=? ORDER BY created_at DESC LIMIT 1",
+            (symbol, now - 55)
+        ).fetchone()
+        if existing:
+            return int(existing["id"])
         cur=con.execute("""INSERT INTO signals(user_id,symbol,direction,timeframe,expiry_seconds,entry_price,entry_time,confidence,strategy_votes,reasons,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(user_id,symbol,result["signal"],TIMEFRAME,EXPIRY_SECONDS,entry,_now(),result.get("confidence",0),json.dumps(result.get("votes",[])),result.get("reason",""),_now()))
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(user_id,symbol,result["signal"],TIMEFRAME,EXPIRY_SECONDS,entry,now,result.get("confidence",0),json.dumps(result.get("votes",[])),result.get("reason",""),now))
         return int(cur.lastrowid)
 
 def resolve_expired_signals():
@@ -255,5 +263,5 @@ def enqueue_notification(user_id: int | None, channel: str, title: str, body: st
 
 def dashboard_summary(user_id: int | None=None) -> dict:
     return {"market_scope":"REAL_AND_OTC","timeframe":TIMEFRAME,"expiry_seconds":EXPIRY_SECONDS,"performance":performance(user_id),
-      "feed_state":"WAITING_FOR_VERIFIED_PROVIDER","ai_state":"DISABLED_UNTIL_PROVIDER_CONFIGURED",
+      "feed_state":"WAITING_FOR_POCKET_OPTION_PLAYWRIGHT","ai_state":"DISABLED_UNTIL_PROVIDER_CONFIGURED",
       "fundamental_state":"EVENTS_REQUIRE_CONFIGURED_PROVIDER","execution_mode":"SIGNAL_ONLY"}

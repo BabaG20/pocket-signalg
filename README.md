@@ -1,53 +1,72 @@
 # PocketSignalG
 
-G One Global signal-intelligence platform for Pocket Option. REAL and OTC markets, 1-minute timeframe, 60-second expiry reference, read-only signal generation. Automated order execution is excluded.
+G One Global's local Pocket Option chart-intelligence platform. It reads the visible broker session on the user's PC through Playwright. Scope: REAL + OTC, 1-minute timeframe, 60-second expiry reference, signal-only. It never places orders.
 
-## Implemented in this build
-- SQLite persistence for accounts, user settings, REAL and OTC symbols, validated candles, signals, events, notification queue, strategy configs, backtests and audit records.
-- Multi-strategy consensus engine: EMA 9/21/50 trend, RSI 14 momentum, MACD, breakout/retest levels, price action and ATR volatility impulse.
-- Technical calculations: EMA, SMA, RSI, MACD, stochastic, ROC, ATR, Bollinger bands, rolling support/resistance.
-- Signal API with WAIT/no-trade gates, confidence threshold, high-impact news blackout hook, 1m/60s metadata.
-- Candle storage and strict validation for REAL and OTC symbols.
-- Signal history, expiry outcome reconciliation when a real expiry candle is available, aggregate analytics.
-- Walk-forward backtesting against stored historical candles; no look-ahead.
-- Dashboard notification queue; delivery adapters require provider configuration.
-- Basic account registration/login primitives; authentication stays disabled until a strong token secret is configured.
-- Responsive dashboard sections for overview, scanner, signal, analysis, strategies, history, analytics, notifications and health.
+## Current architecture
 
-## Important integrations not yet verified/configured
-1. Pocket Option live feed: pocketoption_browser.py is diagnostic-only. It does not yet decode the broker's observed WebSocket messages into normalized OHLC candles. Do not infer a feed schema or enable live signals until it is verified against the visible broker chart.
-2. Fundamental data: economic calendar/news provider is not connected. High-impact event filtering reads verified events from the database once an authorized provider ingestion is implemented.
-3. AI service: no model/provider credentials are configured. AI status remains disabled; no invented AI analysis.
-4. Notifications: queue is implemented, but Telegram/browser/mobile delivery needs channel credentials and delivery workers.
-5. Cloud deployment: this local app is not cloud deployed. A secure hosted database, HTTPS, secrets, authentication enforcement, worker process, backups and verified broker feed access are prerequisites.
-6. Scanner discovery: symbols are listed only after provider-verified real instruments are ingested; dropdown entries are user-selectable symbol names, not proof of broker availability.
+1. **Pocket Option browser** — Playwright opens Microsoft Edge with a persistent local browser profile. The user logs in manually and chooses the market and 1M chart.
+2. **Read-only market bridge** — WebSocket frames and same-origin JSON responses are inspected in memory. Credentials, cookies, authorization headers, SSIDs, session tokens and raw frames are never written to logs.
+3. **Strict market adapter** — only explicitly named OHLC objects containing a broker symbol, explicit 1-minute timeframe, complete-candle flag and close timestamp can be normalized. Unknown or binary broker schemas are rejected rather than guessed.
+4. **Local authenticated ingestion** — the bridge sends normalized candles to the loopback API using a random key stored in ignored local file `.bridge-key`.
+5. **Signal engine** — EMA 9/21/50, RSI 14, MACD, breakout/retest, price action and ATR volatility consensus. Signals require a validated, fresh, sequential candle history.
+6. **Dashboard** — live candle chart, pair selector, REAL/OTC scanner, CALL/PUT/WAIT, indicator panel, strategy votes, history, walk-forward backtest and performance statistics.
 
 ## Run on Windows
-Install dependencies with: python -m pip install -r requirements.txt
-Start the local browser bridge with: python pocketoption_browser.py
-Log in yourself and select a REAL or OTC instrument at 1M. Never share credentials, OTP, cookies, authorization headers, SSID or browser profile data.
-Start the API/dashboard in a second terminal with: python server.py
-Open http://127.0.0.1:8765.
 
-## Optional secure configuration
-Generate long random values locally and set them as environment variables; never commit them:
-- POCKETSIGNALG_TOKEN_SECRET enables signed login tokens.
-- POCKETSIGNALG_INGEST_KEY is required for normalized candle ingestion.
-- POCKETSIGNALG_DB sets an optional database file path.
-- POCKETSIGNALG_PORT sets an optional server port.
+Install dependencies:
 
-POST /api/market/ingest requires the ingest key and a normalized payload containing symbol, timeframe 1m and at least 30 completed sequential OHLC candles with close timestamps. The adapter must supply real verified data; the endpoint does not manufacture or repair candles.
+```powershell
+python -m pip install -r requirements.txt
+```
 
-## API
-GET /api/health, /api/summary, /api/scanner, /api/candles?symbol=EURUSD, /api/signal?symbol=EURUSD, /api/history, /api/performance, /api/strategies, /api/backtests and /api/notifications.
-POST /api/auth/register, /api/auth/login, /api/backtest, /api/notifications/test, /api/otc/sync and /api/market/ingest (requires configured ingest key).
+Start the dashboard/API in one PowerShell window:
+
+```powershell
+cd C:\Users\DELL\Documents\PocketSignalG
+python server.py
+```
+
+Start the Playwright browser bridge in another PowerShell window:
+
+```powershell
+cd C:\Users\DELL\Documents\PocketSignalG
+python pocketoption_browser.py
+```
+
+Open http://127.0.0.1:8765. In the Playwright Edge window, log in to Pocket Option yourself. Choose the same pair in the dashboard and in Pocket Option, and set the broker chart to 1M.
+
+## Important data-verification boundary
+
+Pocket Option's live WebSocket/JSON payload schema must be confirmed against the current logged-in chart. The adapter intentionally accepts only explicit, self-describing candle data. It does not guess array column order, infer close timestamps, fabricate candles, scrape credentials, or bypass broker controls. If the broker uses a binary/undocumented schema or does not expose complete OHLC candles, the bridge will show diagnostics and the signal stays WAIT until the schema is verified.
+
+REAL and OTC are both supported by the local data pipeline; actual availability depends on what Pocket Option exposes for the selected instrument and session. The dashboard's candidate pair list is not proof that every pair is available at every time.
+
+## APIs
+
+- `GET /api/health`
+- `GET /api/bridge/status`
+- `POST /api/bridge/select`
+- `POST /api/bridge/ingest` (loopback only, requires local bridge key)
+- `GET /api/scanner`
+- `GET /api/candles?symbol=EURUSD`
+- `GET /api/signal?symbol=EURUSD`
+- `GET /api/history`
+- `GET /api/performance`
+- `POST /api/backtest`
+
+## Safety and limitations
+
+- Signal-only. No order placement, account control, martingale or automated trading.
+- No OTCharts or external market-data API dependency.
+- No fake/demo prices, synthetic candles or guaranteed-return claims.
+- News/fundamental calendar and external AI providers are not connected.
+- Cloud hosting is not enabled; this build is local to the PC.
+- Binary options are high risk. A signal is not a guarantee of outcome.
 
 ## Tests
-Run: python -m py_compile platform_core.py server.py signal_engine.py candle_feed.py
-Run: python -m unittest discover -s tests -v
-Run: python -m unittest -v test_signal_engine
 
-No fake prices, no demo market feed, no order execution, no martingale, and no guaranteed-return claims. Binary options are high risk; test signals in a non-funded environment before considering any use.
-
-## OTC provider setup
-Set OTCHARTS_API_KEY locally as an environment variable, restart the server, choose an OTC pair in the dashboard and press Sync selected OTC pair. OTCharts must return at least 50 complete 1-minute OHLC candles with timestamps and no gaps. If its timestamp clock is offset, set OTCHARTS_TIME_OFFSET_SECONDS after confirming the provider's documented timestamp basis. Do not put API keys in GitHub.
+```powershell
+python -m py_compile local_config.py market_adapter.py platform_core.py server.py candle_feed.py signal_engine.py pocketoption_browser.py
+python -m unittest discover -s tests -v
+node --check app.js
+```
