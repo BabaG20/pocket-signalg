@@ -1,11 +1,10 @@
-﻿"""Read-only Pocket Option Playwright bridge.
+"""Read-only Pocket Option Playwright bridge.
 
-The user logs in manually. The bridge never reads, stores or logs credentials,
-cookies, tokens, SSIDs or raw market frames. It only forwards explicitly
-identified, complete 1-minute OHLC candles to the loopback signal server.
+The user logs in manually or uses credentials saved in Windows Credential Manager.
+The bridge never reads, stores or logs cookies, tokens, SSIDs or raw market frames.
 """
 from __future__ import annotations
-import json, time
+import json, time, re
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -14,6 +13,7 @@ from urllib.error import URLError, HTTPError
 from playwright.sync_api import sync_playwright
 from local_config import bridge_key, read_bridge_state, selected_symbol, write_bridge_state
 from market_adapter import decode_frame, extract_verified_candles, shape_summary
+from credential_store import load_credentials
 
 ROOT = Path(__file__).resolve().parent
 PROFILE = ROOT / ".pocketoption-browser-profile"
@@ -26,9 +26,6 @@ def log(*parts):
 def safe_url(value: str) -> str:
     p = urlsplit(value)
     return f"{p.scheme}://{p.netloc}"
-
-def symbol_key(value: str) -> str:
-    return "".join(ch for ch in value.lower() if ch.isalnum())
 
 def post_candles(payload: dict) -> tuple[bool, str]:
     body = json.dumps(payload).encode("utf-8")
@@ -49,6 +46,72 @@ def post_candles(payload: dict) -> tuple[bool, str]:
     except (URLError, TimeoutError, OSError):
         return False, "Local signal server is not reachable."
 
+def attempt_auto_login(page):
+    """Fill a detected Pocket Option login form without exposing credentials."""
+    credentials = load_credentials()
+    if not credentials:
+        log("[LOGIN] No saved credentials; manual sign-in is available.")
+        return
+    try:
+        page.wait_for_timeout(1800)
+        if "pocketoption.com" not in (urlsplit(page.url).hostname or ""):
+            return
+        password_fields = page.locator('input[type="password"]')
+        if password_fields.count() == 0:
+            # Only follow a clearly labelled login/sign-in control.
+            controls = page.get_by_text(re.compile(r"^(log in|login|sign in)$", re.I))
+            for i in range(min(controls.count(), 5)):
+                try:
+                    if controls.nth(i).is_visible():
+                        controls.nth(i).click(timeout=1800)
+                        page.wait_for_timeout(1200)
+                        break
+                except Exception:
+                    continue
+            password_fields = page.locator('input[type="password"]')
+        if password_fields.count() == 0:
+            log("[LOGIN] No login form detected; continue with the current browser session.")
+            return
+
+        email_field = page.locator('input[type="email"]')
+        if email_field.count() == 0:
+            candidates = page.locator('input:not([type="password"]):not([type="hidden"])')
+            for i in range(min(candidates.count(), 12)):
+                item = candidates.nth(i)
+                try:
+                    if not item.is_visible() or not item.is_enabled():
+                        continue
+                    meta = " ".join(filter(None, [
+                        item.get_attribute("name"), item.get_attribute("placeholder"),
+                        item.get_attribute("autocomplete"), item.get_attribute("type")
+                    ])).lower()
+                    if any(word in meta for word in ("email", "login", "user")):
+                        email_field = item
+                        break
+                except Exception:
+                    continue
+        if email_field.count() == 0:
+            log("[LOGIN] Password form found, but email field was not safely identified; manual sign-in required.")
+            return
+
+        email_field.first.fill(credentials["email"], timeout=5000)
+        password_fields.first.fill(credentials["password"], timeout=5000)
+        submit = page.locator('button[type="submit"], input[type="submit"]')
+        if submit.count() == 0:
+            submit = page.get_by_role("button", name=re.compile(r"(log in|login|sign in)", re.I))
+        if submit.count() == 0:
+            log("[LOGIN] Credentials filled; submit control not identified. Please review the page.")
+            return
+        submit.first.click(timeout=5000)
+        page.wait_for_timeout(3500)
+        if page.locator('input[type="password"]').count() > 0:
+            log("[LOGIN] Sign-in may require CAPTCHA, 2FA, or a manual check.")
+        else:
+            log("[LOGIN] Sign-in form submitted; verify the account page is open.")
+    except Exception as exc:
+        # Do not print exception text; browser errors may include sensitive page details.
+        log("[LOGIN] Automatic sign-in could not complete; use manual sign-in in Edge.")
+
 def process_market_message(raw, source: str):
     decoded = decode_frame(raw)
     if decoded is None:
@@ -67,7 +130,7 @@ def process_market_message(raw, source: str):
     if not selected:
         write_bridge_state(last_capture="CANDLE_SCHEMA_FOUND", reason="Choose the same instrument in the dashboard and Pocket Option.")
         return
-    if symbol_key(candidate["symbol"]) != symbol_key(selected):
+    if "".join(ch for ch in candidate["symbol"].lower() if ch.isalnum()) != "".join(ch for ch in selected.lower() if ch.isalnum()):
         write_bridge_state(last_capture="SYMBOL_MISMATCH", reason="Broker candle symbol does not match dashboard selection.")
         return
     ok, detail = post_candles(candidate)
@@ -83,8 +146,8 @@ def main():
     bridge_key()
     write_bridge_state(state="STARTING", started_at=time.time(), last_capture=None, reason=None)
     log("PocketSignalG Playwright bridge starting.")
-    log("Log in to Pocket Option manually; select a chart instrument at 1M.")
-    log("No credentials, cookies, tokens, SSIDs or raw frames are collected.")
+    log("Saved credentials are read from Windows Credential Manager only.")
+    log("No credentials, cookies, tokens, SSIDs or raw frames are collected or logged.")
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
             user_data_dir=str(PROFILE), channel="msedge", headless=False,
@@ -101,12 +164,11 @@ def main():
             log("[PAGE]", safe_url(page.url) if page.url else "about:blank")
 
             def on_ws(ws):
-                url = safe_url(ws.url)
                 host = (urlsplit(ws.url).hostname or "").lower()
-                if url in seen_ws:
+                key = safe_url(ws.url)
+                if key in seen_ws:
                     return
-                seen_ws.add(url)
-                # Diagnostic only: hostname; never log query strings or frame contents.
+                seen_ws.add(key)
                 log("[WS SEEN]", host or "unknown-host")
                 if "pocketoption.com" not in host:
                     return
@@ -120,7 +182,6 @@ def main():
                         return
                     host = (urlsplit(response.url).hostname or "").lower()
                     ctype = response.headers.get("content-type", "").split(";")[0].lower()
-                    # Diagnostic only: hostname, resource type and MIME type; no URL path, query or body.
                     if host:
                         log("[HTTP SEEN]", host, response.request.resource_type, ctype or "unknown-type")
                     if "pocketoption.com" not in host or "json" not in ctype:
@@ -139,6 +200,7 @@ def main():
             page.goto(START_URL, wait_until="domcontentloaded", timeout=60000)
         write_bridge_state(state="WAITING_FOR_MARKET", ready_at=time.time())
         log("[READY]", safe_url(page.url))
+        attempt_auto_login(page)
         try:
             while any(not item.is_closed() for item in context.pages):
                 time.sleep(1)
@@ -150,4 +212,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
