@@ -1,4 +1,4 @@
-"""Read-only Pocket Option Playwright bridge.
+﻿"""Read-only Pocket Option Playwright bridge.
 
 The user logs in manually or uses credentials saved in Windows Credential Manager.
 The bridge never reads, stores or logs cookies, tokens, SSIDs or raw market frames.
@@ -196,7 +196,7 @@ def main():
         for existing in context.pages:
             attach_page(existing)
         page = context.pages[0] if context.pages else context.new_page()
-        if not page.url or "pocketoption.com" not in page.url:
+        if not page.url or page.url.startswith("about:") or "pocketoption.com" not in page.url:
             page.goto(START_URL, wait_until="domcontentloaded", timeout=60000)
         write_bridge_state(state="WAITING_FOR_MARKET", ready_at=time.time())
         log("[READY]", safe_url(page.url))
@@ -212,3 +212,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
