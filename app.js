@@ -1,66 +1,18 @@
-/* PocketSignalG: signal-only dashboard. Never invent market data. */
-const $ = id => document.getElementById(id);
-let busy = false;
-
-function showUnavailable(message) {
-  $("statusText").textContent = "LIVE DATA UNAVAILABLE";
-  $("statusDot").className = "dot red";
-  $("sideStatus").textContent = "Awaiting verified feed";
-  $("signalState").innerHTML = '<span class="wait-icon">—</span><strong>WAIT</strong><small>Signal generation is blocked</small>';
-  $("emaState").textContent = "No verified data";
-  $("rsiState").textContent = "No verified data";
-  $("lastPrice").textContent = "—";
-  $("updatedAt").textContent = "—";
-  $("sourceName").textContent = "Pocket Option browser bridge";
-  $("feedMessage").textContent = message || "No verified 1-minute feed is connected.";
-}
-
-function showSignal(data) {
-  const validated = data.data_status === "VALIDATED";
-  $("statusText").textContent = validated ? "DATA VALIDATED" : "LIVE DATA UNAVAILABLE";
-  $("statusDot").className = validated ? "dot green" : "dot red";
-  $("sideStatus").textContent = validated ? "Validated" : "Awaiting verified feed";
-  const safeSignal = validated && ["CALL", "PUT", "WAIT"].includes(data.signal) ? data.signal : "WAIT";
-  $("signalState").innerHTML = '<span class="wait-icon">—</span><strong>' + safeSignal + '</strong><small>' + String(data.reason || "No signal reason supplied.") + '</small>';
-  $("emaState").textContent = validated ? (data.ema_trend || "Unavailable") : "No verified data";
-  $("rsiState").textContent = validated && data.rsi_value != null ? String(data.rsi_value) : "No verified data";
-  $("sourceName").textContent = data.provider || "Pocket Option browser bridge";
-  $("feedMessage").textContent = data.reason || "Feed status unavailable.";
-  $("updatedAt").textContent = data.received_at ? new Date(data.received_at * 1000).toLocaleTimeString() : "—";
-  $("lastPrice").textContent = "—";
-}
-
-async function checkHealth() {
-  try {
-    const response = await fetch("/api/health", { cache: "no-store" });
-    const health = await response.json();
-    showUnavailable(health.message);
-  } catch {
-    showUnavailable("Cannot reach local API. Confirm server.py is running.");
-  }
-}
-
-$("pair").addEventListener("change", event => {
-  $("marketName").textContent = event.target.options[event.target.selectedIndex].text;
-});
-
-$("testFeed").addEventListener("click", async () => {
-  if (busy) return;
-  busy = true;
-  $("testFeed").disabled = true;
-  $("testFeed").textContent = "Checking feed…";
-  try {
-    const response = await fetch("/api/signal", { cache: "no-store" });
-    const data = await response.json();
-    showSignal(data);
-  } catch {
-    showUnavailable("Could not reach local API. Confirm server.py is running.");
-  } finally {
-    busy = false;
-    $("testFeed").disabled = false;
-    $("testFeed").textContent = "Check signal readiness";
-  }
-});
-
-$("marketName").textContent = $("pair").selectedOptions[0].text;
-checkHealth();
+const $=id=>document.getElementById(id);
+let selectedSymbol="EURUSD";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(path,options={}){const r=await fetch(path,{cache:"no-store",...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const d=await r.json();if(!r.ok)throw new Error(d.error||d.reason||("Request failed ("+r.status+")"));return d}
+function unavailable(message){$("statusText").textContent="LIVE DATA UNAVAILABLE";$("statusDot").className="dot red";$("sideStatus").textContent="Awaiting verified feed";$("feedState").textContent="NOT VERIFIED";$("signalState").innerHTML="<span class='wait-icon'>—</span><strong>WAIT</strong><small>Signals blocked until validated feed</small>";$("chartTitle").textContent="Waiting for verified market feed";$("chartMessage").textContent=message||"No validated candles available."}
+function showSignal(d){const valid=d.data_status==="VALIDATED";$("statusText").textContent=valid?"FEED VALIDATED":"LIVE DATA UNAVAILABLE";$("statusDot").className=valid?"dot green":"dot red";$("sideStatus").textContent=valid?"Validated":"Awaiting verified feed";$("feedState").textContent=valid?"VALIDATED":"NOT VERIFIED";$("signalState").innerHTML="<span class='wait-icon'>◎</span><strong>"+esc(valid?d.signal:"WAIT")+"</strong><small>"+esc(d.reason)+"</small>";$("confidence").textContent=valid?d.confidence+"%":"—";$("votes").textContent=valid?(d.votes||[]).filter(v=>v.side===d.signal).length+" confirmations":"—";$("rsi").textContent=valid?d.indicators.rsi14.toFixed(2):"—";$("updatedAt").textContent=new Date().toLocaleTimeString();if(valid){const x=d.indicators;const rows=[["EMA 9 / 21 / 50",x.ema9.toFixed(5)+" / "+x.ema21.toFixed(5)+" / "+x.ema50.toFixed(5)],["MACD",x.macd.toFixed(5)+" / "+x.macd_signal.toFixed(5)],["ATR 14",x.atr14.toFixed(6)],["Bollinger bands",x.bollinger_lower.toFixed(5)+" — "+x.bollinger_upper.toFixed(5)],["Support / resistance",x.support20.toFixed(5)+" / "+x.resistance20.toFixed(5)],["News filter",(d.news_events||[]).length?"HIGH IMPACT EVENT":"No nearby event"]];$("indicatorGrid").innerHTML=rows.map(v=>"<div><label>"+esc(v[0])+"</label><b>"+esc(v[1])+"</b></div>").join("");$("strategyList").innerHTML=(d.votes||[]).map(v=>"<div class='strategy-row'><b>"+esc(v.strategy)+"</b><span>"+esc(v.side)+"</span><small>"+esc(v.reason)+"</small></div>").join("");$("analysisReason").textContent=d.reason}else unavailable(d.reason)}
+async function refresh(){try{const h=await api("/api/health");unavailable(h.message);$("healthGrid").innerHTML=Object.entries(h.modules).map(v=>"<div><label>"+esc(v[0].replaceAll("_"," "))+"</label><b>"+esc(v[1])+"</b></div>").join("")}catch(e){unavailable(e.message)}await Promise.allSettled([loadScanner(),loadStrategies(),loadHistory(),loadPerformance(),loadNotifications()])}
+async function loadScanner(){try{const d=await api("/api/scanner");$("scannerList").innerHTML=d.items.length?d.items.map(x=>"<span class='chip'>"+esc(x.symbol)+" · "+esc(x.market_type)+"</span>").join(""):"No provider-confirmed real instruments registered. OTC is excluded."}catch(e){$("scannerList").textContent=e.message}}
+async function loadStrategies(){try{const d=await api("/api/strategies");$("strategyList").innerHTML=d.strategies.map(x=>"<div class='strategy-row'><b>"+esc(x)+"</b><span class='tag'>ENGINE MODULE</span></div>").join("")}catch(e){$("strategyList").textContent=e.message}}
+async function loadHistory(){try{const d=await api("/api/history");$("historyList").innerHTML=d.items.length?"<table><thead><tr><th>Symbol</th><th>Direction</th><th>Confidence</th><th>Status</th><th>Outcome</th></tr></thead><tbody>"+d.items.map(x=>"<tr><td>"+esc(x.symbol)+"</td><td>"+esc(x.direction)+"</td><td>"+Number(x.confidence).toFixed(1)+"%</td><td>"+esc(x.status)+"</td><td>"+esc(x.outcome||"Pending")+"</td></tr>").join("")+"</tbody></table>":"No signals recorded. History is populated from verified signals only."}catch(e){$("historyList").textContent=e.message}}
+async function loadPerformance(){try{const d=await api("/api/performance");$("totalTrades").textContent=d.total;$("wins").textContent=d.wins;$("losses").textContent=d.losses;$("winRate").textContent=d.win_rate==null?"—":d.win_rate+"%";$("drawdown").textContent="See backtest"}catch(e){$("backtestMessage").textContent=e.message}}
+async function loadNotifications(){try{const d=await api("/api/notifications");$("notificationList").textContent=d.items.length?d.items.map(x=>x.channel+": "+x.title+" ("+x.status+")").join(" · "):"No notifications queued."}catch(e){$("notificationList").textContent=e.message}}
+$("pair").addEventListener("change",e=>{selectedSymbol=e.target.value;unavailable("Selected "+selectedSymbol+". Waiting for verified 1-minute candles.")});
+$("checkSignal").addEventListener("click",async()=>{const b=$("checkSignal");b.disabled=true;b.textContent="Checking…";try{showSignal(await api("/api/signal?symbol="+encodeURIComponent(selectedSymbol)));await loadHistory()}catch(e){unavailable(e.message)}finally{b.disabled=false;b.textContent="Check signal readiness"}});
+$("runBacktest").addEventListener("click",async()=>{const b=$("runBacktest");b.disabled=true;b.textContent="Running…";try{const d=await api("/api/backtest",{method:"POST",body:JSON.stringify({symbol:selectedSymbol})});$("totalTrades").textContent=d.total;$("wins").textContent=d.wins;$("losses").textContent=d.losses;$("winRate").textContent=d.win_rate==null?"—":d.win_rate+"%";$("drawdown").textContent=d.max_drawdown;$("backtestMessage").textContent="Walk-forward backtest complete. Historical performance does not predict future outcomes."}catch(e){$("backtestMessage").textContent=e.message}finally{b.disabled=false;b.textContent="Run backtest"}});
+$("testNotification").addEventListener("click",async()=>{try{await api("/api/notifications/test",{method:"POST",body:JSON.stringify({channel:"dashboard",title:"PocketSignalG test",body:"Notification queue test"})});await loadNotifications()}catch(e){$("notificationList").textContent=e.message}});
+$("nav").addEventListener("click",e=>{const a=e.target.closest("a");if(a)$("nav").querySelectorAll("a").forEach(x=>x.classList.toggle("active",x===a))});
+refresh();setInterval(()=>{loadPerformance();loadHistory()},15000);

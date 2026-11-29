@@ -1,56 +1,20 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#111217">
-  <title>PocketSignalG — 1M Signal Dashboard</title>
-  <link rel="stylesheet" href="/styles.css">
-</head>
-<body>
-<div class="shell">
-  <aside class="sidebar">
-    <div class="brand"><div class="brand-mark">G</div><div><b>PocketSignalG</b><small>G ONE GLOBAL</small></div></div>
-    <nav><a class="active">Dashboard</a><a>Signal history</a><a>Data settings</a></nav>
-    <div class="side-note"><span class="dot red" id="statusDot"></span><div><b>Data feed</b><small id="sideStatus">Awaiting verified feed</small></div></div>
-  </aside>
-  <main>
-    <header>
-      <div><p class="eyebrow">MARKET INTELLIGENCE</p><h1>Signal Dashboard</h1><p class="muted">1-minute timeframe · 60-second expiry</p></div>
-      <div class="status-pill"><span class="dot red"></span><span id="statusText">LIVE DATA UNAVAILABLE</span></div>
-    </header>
-    <section class="stats">
-      <article><label>TIMEFRAME</label><strong>1 MIN</strong></article>
-      <article><label>EXPIRY</label><strong>60 SEC</strong></article>
-      <article><label>MARKET</label><strong id="marketName">EUR/USD OTC</strong></article>
-      <article><label>LAST PRICE</label><strong id="lastPrice">—</strong></article>
-    </section>
-    <section class="main-grid">
-      <article class="panel chart-panel">
-        <div class="panel-head"><div><h2>Market data connection</h2><p class="muted">Read-only browser bridge; no fabricated candles.</p></div>
-          <select id="pair"><option value="EURUSD_otc">EUR/USD OTC</option><option value="GBPUSD_otc">GBP/USD OTC</option><option value="USDJPY_otc">USD/JPY OTC</option><option value="BTCUSD_otc">BTC/USD OTC</option><option value="AUDUSD_otc">AUD/USD OTC</option></select>
-        </div>
-        <div class="empty-chart"><div class="pulse-icon">◎</div><h3>Waiting for verified market feed</h3><p>The browser bridge must identify and validate completed 1-minute candles before signals are enabled.</p></div>
-        <div class="chart-foot"><span>Source: <b id="sourceName">Pocket Option browser bridge</b></span><span>Updated: <b id="updatedAt">—</b></span></div>
-      </article>
-      <article class="panel signal-panel">
-        <div class="panel-head"><div><h2>Current signal</h2><p class="muted">EMA 9/21 + RSI 14</p></div><span class="tag">1M / 60s</span></div>
-        <div class="signal-wait" id="signalState"><span class="wait-icon">—</span><strong>WAIT</strong><small>Signal generation is blocked</small></div>
-        <div class="rule"><span>EMA 9 / 21</span><b id="emaState">No verified data</b></div>
-        <div class="rule"><span>RSI 14</span><b id="rsiState">No verified data</b></div>
-        <div class="rule"><span>Signal rule</span><b>2 confirmations</b></div>
-        <p class="disclaimer">Analytical signals only. No orders are placed and no outcome is guaranteed.</p>
-      </article>
-    </section>
-    <section class="panel setup">
-      <div class="panel-head"><div><h2>Browser bridge status</h2><p class="muted">Pocket Option browser session remains local to this PC.</p></div><span class="tag gold">READ-ONLY</span></div>
-      <div class="setup-grid"><p class="help">The Playwright bridge is currently diagnostic. We must identify the real candle message format, confirm the selected symbol and 1-minute interval, and validate at least 30 completed candles before enabling CALL or PUT.</p><button id="testFeed">Check signal readiness</button></div>
-      <p class="help">Do not share passwords, OTPs, cookies, SSIDs or browser session files. OTC prices are broker-generated; chart parity must be checked before trusting any signal.</p>
-      <div id="feedMessage" class="feed-message">Waiting for a verified Pocket Option candle adapter.</div>
-    </section>
-    <footer>POCKETSIGNALG · 1M timeframe · 60-second expiry · Signal-only mode</footer>
-  </main>
-</div>
-<script src="/app.js"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111217"><title>PocketSignalG — Market Intelligence</title><link rel="stylesheet" href="/styles.css"></head>
+<body><div class="shell">
+<aside class="sidebar"><div class="brand"><div class="brand-mark">G</div><div><b>PocketSignalG</b><small>G ONE GLOBAL</small></div></div>
+<nav id="nav"><a class="active" href="#overview">Overview</a><a href="#scanner">Market scanner</a><a href="#signals">Signals</a><a href="#history">Signal history</a><a href="#analysis">Analysis</a><a href="#strategies">Strategies</a><a href="#analytics">Analytics</a><a href="#notifications">Notifications</a><a href="#settings">Settings</a></nav>
+<div class="side-note"><span class="dot red" id="statusDot"></span><div><b>Market feed</b><small id="sideStatus">Awaiting verified feed</small></div></div></aside>
+<main><header><div><p class="eyebrow">G ONE GLOBAL · MARKET INTELLIGENCE</p><h1>PocketSignalG</h1><p class="muted">Real market only · 1-minute candles · 60-second expiry · signal-only</p></div><div class="status-pill"><span class="dot red"></span><span id="statusText">LIVE DATA UNAVAILABLE</span></div></header>
+<section id="overview" class="stats"><article><label>TIMEFRAME</label><strong>1 MIN</strong></article><article><label>EXPIRY</label><strong>60 SEC</strong></article><article><label>MARKET SCOPE</label><strong>REAL ONLY</strong></article><article><label>LIVE FEED</label><strong id="feedState">NOT VERIFIED</strong></article></section>
+<section class="main-grid"><article class="panel chart-panel"><div class="panel-head"><div><h2>Market scanner</h2><p class="muted">Select a real-market instrument. Availability is confirmed only by the live provider.</p></div><select id="pair"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option><option value="USDJPY">USD/JPY</option><option value="AUDUSD">AUD/USD</option><option value="USDCAD">USD/CAD</option><option value="USDCHF">USD/CHF</option><option value="NZDUSD">NZD/USD</option><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div>
+<div class="empty-chart"><div class="pulse-icon">◎</div><h3 id="chartTitle">Waiting for verified market feed</h3><p id="chartMessage">No price, candle or chart is displayed until a real 1-minute feed is received and validated.</p></div><div class="chart-foot"><span>Provider: <b>Pocket Option bridge</b></span><span>Updated: <b id="updatedAt">—</b></span></div></article>
+<article id="signals" class="panel signal-panel"><div class="panel-head"><div><h2>Current signal</h2><p class="muted">Multi-strategy consensus</p></div><span class="tag">1M / 60s</span></div><div class="signal-wait" id="signalState"><span class="wait-icon">—</span><strong>WAIT</strong><small>Signal generation is blocked</small></div><div class="rule"><span>Confidence</span><b id="confidence">—</b></div><div class="rule"><span>Strategy votes</span><b id="votes">—</b></div><div class="rule"><span>RSI 14</span><b id="rsi">—</b></div><button id="checkSignal">Check signal readiness</button><p class="disclaimer">Signals are informational only. No orders are executed and no outcome is guaranteed.</p></article></section>
+<section id="scanner" class="panel"><div class="panel-head"><div><h2>Instrument scanner</h2><p class="muted">Real-market symbols only; OTC is excluded.</p></div><span class="tag gold">REAL MARKET</span></div><div id="scannerList" class="empty-list">No provider-confirmed instruments yet.</div></section>
+<section id="analysis" class="panel"><div class="panel-head"><div><h2>Technical & fundamental analysis</h2><p class="muted">Indicators are calculated only from validated candles.</p></div></div><div class="metrics" id="indicatorGrid"><div><label>EMA 9 / 21 / 50</label><b>Awaiting data</b></div><div><label>MACD</label><b>Awaiting data</b></div><div><label>ATR 14</label><b>Awaiting data</b></div><div><label>Bollinger bands</label><b>Awaiting data</b></div><div><label>Support / resistance</label><b>Awaiting data</b></div><div><label>News filter</label><b>Provider required</b></div></div><p id="analysisReason" class="feed-message">Fundamental calendar and news-impact filtering activate after a trusted event provider is configured.</p></section>
+<section id="strategies" class="panel"><div class="panel-head"><div><h2>Multi-strategy engine</h2><p class="muted">Independent confirmations and weighted consensus.</p></div></div><div id="strategyList" class="strategy-list">Loading strategy configuration…</div></section>
+<section id="history" class="panel"><div class="panel-head"><div><h2>Signal history</h2><p class="muted">Outcomes are recorded only when expiry price data exists.</p></div></div><div id="historyList" class="table-wrap">No completed or active signals recorded.</div></section>
+<section id="analytics" class="panel"><div class="panel-head"><div><h2>Performance analytics & backtesting</h2><p class="muted">Walk-forward test; no look-ahead candle data.</p></div><button id="runBacktest">Run backtest</button></div><div class="metrics"><div><label>Total</label><b id="totalTrades">0</b></div><div><label>Wins</label><b id="wins">0</b></div><div><label>Losses</label><b id="losses">0</b></div><div><label>Win rate</label><b id="winRate">—</b></div><div><label>Drawdown</label><b id="drawdown">—</b></div></div><p id="backtestMessage" class="feed-message">Backtesting requires sufficient verified historical candles.</p></section>
+<section id="notifications" class="panel"><div class="panel-head"><div><h2>Notifications</h2><p class="muted">Dashboard queue ready; external delivery requires channel credentials.</p></div><button id="testNotification">Queue test notification</button></div><div id="notificationList" class="empty-list">No notifications queued.</div></section>
+<section id="settings" class="panel"><div class="panel-head"><div><h2>System health & settings</h2><span class="tag gold">READ ONLY</span></div></div><div id="healthGrid" class="metrics"></div><p class="help">Never share Pocket Option passwords, OTPs, cookies, authorization headers or session tokens. Cloud deployment requires secure secrets, a trusted market-data adapter and provider terms review.</p></section>
+<footer>POCKETSIGNALG · REAL MARKET ONLY · 1M · 60-SECOND EXPIRY · NO AUTOMATIC EXECUTION</footer>
+</main></div><script src="/app.js"></script></body></html>

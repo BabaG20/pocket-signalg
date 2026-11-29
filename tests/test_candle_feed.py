@@ -12,14 +12,18 @@ def sample():
             "low": close - 0.10, "close": close,
             "close_time": NOW - (29 - i) * 60, "complete": True,
         })
-    return {"symbol": "EUR/USD OTC", "timeframe": "1m", "candles": rows}
+    return {"symbol": "EUR/USD", "timeframe": "1m", "candles": rows}
 
 class CandleFeedTests(unittest.TestCase):
     def test_accepts_well_formed_recent_feed(self):
         result = validate_normalized_feed(sample(), NOW)
         self.assertTrue(result.ok)
-        self.assertEqual(result.symbol, "EUR/USD OTC")
+        self.assertEqual(result.symbol, "EUR/USD")
         self.assertEqual(len(result.candles), 30)
+
+    def test_rejects_otc_symbol(self):
+        data = sample(); data["symbol"] = "EUR/USD OTC"
+        self.assertFalse(validate_normalized_feed(data, NOW).ok)
 
     def test_rejects_wrong_timeframe(self):
         data = sample(); data["timeframe"] = "5m"
