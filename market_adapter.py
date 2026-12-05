@@ -19,7 +19,9 @@ def trusted_market_host(host: str, configured: str | None = None) -> bool:
     hostnames. URLs, paths, ports and wildcard entries are rejected.
     """
     host = (host or "").strip().lower().rstrip(".")
-    if not host:
+    if (not host or not host.isascii()
+            or any(not (ch.isalnum() or ch in ".-") for ch in host)
+            or host.startswith(".") or ".." in host):
         return False
     raw = configured
     if raw is None:
@@ -27,9 +29,11 @@ def trusted_market_host(host: str, configured: str | None = None) -> bool:
     allowed = {"pocketoption.com"}
     for item in raw.replace(";", ",").split(","):
         domain = item.strip().lower().rstrip(".")
-        if not domain or any(ch in domain for ch in "/:*?\\\\"):
+        if (not domain or not domain.isascii()
+                or any(not (ch.isalnum() or ch in ".-") for ch in domain)
+                or domain.startswith(".") or ".." in domain):
             continue
-        if domain == "pocketoption.com" or "." in domain:
+        if "." in domain:
             allowed.add(domain)
     return any(host == domain or host.endswith("." + domain) for domain in allowed)
 
