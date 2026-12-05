@@ -12,7 +12,7 @@ from urllib.error import URLError, HTTPError
 
 from playwright.sync_api import sync_playwright
 from local_config import bridge_key, read_bridge_state, selected_symbol, write_bridge_state
-from market_adapter import decode_frame, extract_verified_candles, shape_summary
+from market_adapter import decode_frame, extract_verified_candles, shape_summary, trusted_market_host
 from credential_store import load_credentials
 
 ROOT = Path(__file__).resolve().parent
@@ -154,7 +154,7 @@ def main():
             args=["--disable-features=msEdgeSidebarV2"],
             viewport={"width": 1440, "height": 900},
         )
-        seen_ws = set()
+        seen_ws_ids = set()
         seen_pages = set()
 
         def attach_page(page):
@@ -165,12 +165,15 @@ def main():
 
             def on_ws(ws):
                 host = (urlsplit(ws.url).hostname or "").lower()
-                key = safe_url(ws.url)
-                if key in seen_ws:
+                # Use object identity, not origin: one host may expose multiple
+                # independent sockets on different paths.
+                socket_id = id(ws)
+                if socket_id in seen_ws_ids:
                     return
-                seen_ws.add(key)
+                seen_ws_ids.add(socket_id)
                 log("[WS SEEN]", host or "unknown-host")
-                if "pocketoption.com" not in host:
+                if not trusted_market_host(host):
+                    log("[WS SKIPPED] Untrusted host; no frames inspected.")
                     return
                 log("[WS OPEN]", host)
                 ws.on("framereceived", lambda payload: process_market_message(payload, "websocket"))
@@ -184,7 +187,7 @@ def main():
                     ctype = response.headers.get("content-type", "").split(";")[0].lower()
                     if host:
                         log("[HTTP SEEN]", host, response.request.resource_type, ctype or "unknown-type")
-                    if "pocketoption.com" not in host or "json" not in ctype:
+                    if not trusted_market_host(host) or "json" not in ctype:
                         return
                     process_market_message(response.json(), "http-json")
                 except Exception:
