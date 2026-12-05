@@ -6,9 +6,37 @@ Unknown broker schemas are reported as diagnostics, never guessed.
 """
 from __future__ import annotations
 import json
+import os
 from typing import Any
 
 SENSITIVE = {"cookie", "set-cookie", "authorization", "token", "ssid", "session", "password", "secret", "auth", "user_id", "account_id"}
+
+def trusted_market_host(host: str, configured: str | None = None) -> bool:
+    """Allow only Pocket Option first-party hosts or explicitly trusted additions.
+
+    Additional hostnames must be configured locally in
+    POCKETSIGNALG_TRUSTED_MARKET_HOSTS as comma/semicolon-separated bare
+    hostnames. URLs, paths, ports and wildcard entries are rejected.
+    """
+    host = (host or "").strip().lower().rstrip(".")
+    if (not host or not host.isascii()
+            or any(not (ch.isalnum() or ch in ".-") for ch in host)
+            or host.startswith(".") or ".." in host):
+        return False
+    raw = configured
+    if raw is None:
+        raw = os.environ.get("POCKETSIGNALG_TRUSTED_MARKET_HOSTS", "")
+    allowed = {"pocketoption.com"}
+    for item in raw.replace(";", ",").split(","):
+        domain = item.strip().lower().rstrip(".")
+        if (not domain or not domain.isascii()
+                or any(not (ch.isalnum() or ch in ".-") for ch in domain)
+                or domain.startswith(".") or ".." in domain):
+            continue
+        if "." in domain:
+            allowed.add(domain)
+    return any(host == domain or host.endswith("." + domain) for domain in allowed)
+
 ALIASES = {
     "open": ("open", "o"),
     "high": ("high", "h"),
@@ -91,7 +119,7 @@ def _timeframe_is_1m(value: Any) -> bool:
     except (TypeError, ValueError):
         return False
 
-def extract_verified_candles(decoded: Any) -> list[dict] | None:
+def extract_verified_candles(decoded: Any) -> dict | None:
     """Return normalized data only when schema itself explicitly proves all fields."""
     for obj in _walk(decoded):
         mapped = _keymap(obj)

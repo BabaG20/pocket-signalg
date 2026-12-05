@@ -1,5 +1,5 @@
 import unittest
-from market_adapter import decode_frame, extract_verified_candles, shape_summary
+from market_adapter import decode_frame, extract_verified_candles, shape_summary, trusted_market_host
 
 def payload():
     candles=[]
@@ -11,6 +11,19 @@ def payload():
     return {"event":"candles","symbol":"EURUSD_otc","timeframe":"1m","candles":candles}
 
 class MarketAdapterTests(unittest.TestCase):
+    def test_trusts_first_party_host_and_subdomains(self):
+        self.assertTrue(trusted_market_host("pocketoption.com"))
+        self.assertTrue(trusted_market_host("api.pocketoption.com"))
+
+    def test_rejects_lookalike_and_unlisted_hosts(self):
+        self.assertFalse(trusted_market_host("pocketoption.com.attacker.example"))
+        self.assertFalse(trusted_market_host("unrelated.example"))
+
+    def test_additional_hosts_must_be_explicitly_configured(self):
+        self.assertTrue(trusted_market_host("feed.example.net", "feed.example.net"))
+        self.assertFalse(trusted_market_host("evilfeed.example.net", "feed.example.net"))
+        self.assertFalse(trusted_market_host("feed.example.net/path", "feed.example.net"))
+
     def test_extracts_only_explicit_complete_one_minute_candles(self):
         result=extract_verified_candles(payload())
         self.assertIsNotNone(result)
