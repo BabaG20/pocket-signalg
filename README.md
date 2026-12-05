@@ -7,7 +7,7 @@ G One Global's local Pocket Option chart-intelligence platform. It reads the vis
 1. **Pocket Option browser** — Playwright opens Microsoft Edge with a persistent local browser profile. The user logs in manually and chooses the market and 1M chart.
 2. **Read-only market bridge** — WebSocket frames and same-origin JSON responses are inspected in memory. Credentials, cookies, authorization headers, SSIDs, session tokens and raw frames are never written to logs.
 3. **Strict market adapter** — only explicitly named OHLC objects containing a broker symbol, explicit 1-minute timeframe, complete-candle flag and close timestamp can be normalized. Unknown or binary broker schemas are rejected rather than guessed.
-4. **Local authenticated ingestion** — the bridge sends normalized candles to the loopback API using a random key stored in ignored local file `.bridge-key`.
+4. **Local authenticated ingestion** — the bridge sends normalized candles to the loopback API using a random key stored in ignored local file `.bridge-key`. WebSocket listeners are attached only to Pocket Option first-party hosts by default; additional broker-owned hosts must be explicitly allowlisted locally.
 5. **Signal engine** — EMA 9/21/50, RSI 14, MACD, breakout/retest, price action and ATR volatility consensus. Signals require a validated, fresh, sequential candle history.
 6. **Dashboard** — live candle chart, pair selector, REAL/OTC scanner, CALL/PUT/WAIT, indicator panel, strategy votes, history, walk-forward backtest and performance statistics.
 
@@ -38,6 +38,17 @@ Open http://127.0.0.1:8765. In the Playwright Edge window, log in to Pocket Opti
 ## Important data-verification boundary
 
 Pocket Option's live WebSocket/JSON payload schema must be confirmed against the current logged-in chart. The adapter intentionally accepts only explicit, self-describing candle data. It does not guess array column order, infer close timestamps, fabricate candles, scrape credentials, or bypass broker controls. If the broker uses a binary/undocumented schema or does not expose complete OHLC candles, the bridge will show diagnostics and the signal stays WAIT until the schema is verified.
+
+### WebSocket host allowlist
+
+The bridge logs hostnames only for discovery; it does not inspect frames from unknown hosts. If diagnostics show that the logged-in chart uses an additional verified Pocket Option-owned market-data hostname, add only that bare hostname locally before restarting the bridge:
+
+```powershell
+$env:POCKETSIGNALG_TRUSTED_MARKET_HOSTS = "market-host.example;api.pocketoption.com"
+python pocketoption_browser.py
+```
+
+Do not add a hostname unless you have verified that it belongs to Pocket Option. The setting is local and must not be committed with credentials or session data.
 
 REAL and OTC are both supported by the local data pipeline; actual availability depends on what Pocket Option exposes for the selected instrument and session. The dashboard's candidate pair list is not proof that every pair is available at every time.
 
