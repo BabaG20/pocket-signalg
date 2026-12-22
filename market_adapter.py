@@ -91,7 +91,7 @@ def _timeframe_is_1m(value: Any) -> bool:
     except (TypeError, ValueError):
         return False
 
-def extract_verified_candles(decoded: Any) -> list[dict] | None:
+def extract_verified_candles(decoded: Any) -> dict[str, Any] | None:
     """Return normalized data only when schema itself explicitly proves all fields."""
     for obj in _walk(decoded):
         mapped = _keymap(obj)
@@ -116,14 +116,19 @@ def extract_verified_candles(decoded: Any) -> list[dict] | None:
                 normalized = []
                 break
             try:
-                normalized.append({
+                entry = {
                     "open": float(vals["open"]), "high": float(vals["high"]),
                     "low": float(vals["low"]), "close": float(vals["close"]),
                     "close_time": float(vals["close_time"]), "complete": True
-                })
+                }
+                vol = _first(r, ("volume", "vol", "v"))
+                if vol is not None:
+                    entry["volume"] = float(vol)
+                normalized.append(entry)
             except (TypeError, ValueError, OverflowError):
                 normalized = []
                 break
-        if len(normalized) >= 50:
+        if len(normalized) >= 30:
             return {"symbol": symbol.strip(), "timeframe": "1m", "candles": normalized}
     return None
+

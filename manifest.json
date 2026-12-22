@@ -1,0 +1,9 @@
+{
+  "name": "PocketSignalG AI Autonomous Trader",
+  "short_name": "PocketSignalG",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060913",
+  "theme_color": "#0B101D",
+  "description": "AI-assisted institutional trading terminal connected to verified market data."
+}

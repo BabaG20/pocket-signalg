@@ -1,0 +1,21 @@
+services:
+  pocketsignalg:
+    build: .
+    container_name: pocketsignalg-backend
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    environment:
+      POCKETSIGNALG_HOST: "0.0.0.0"
+      POCKETSIGNALG_PORT: "8765"
+      POCKETSIGNALG_ENABLE_LIVE: "false"
+      POCKETSIGNALG_API_KEY: "${POCKETSIGNALG_API_KEY:-}"
+      POCKETSIGNALG_VAULT_KEY: "${POCKETSIGNALG_VAULT_KEY:-}"
+      POCKETSIGNALG_TELEGRAM_TOKEN: "${POCKETSIGNALG_TELEGRAM_TOKEN:-}"
+      POCKETSIGNALG_TELEGRAM_CHAT_ID: "${POCKETSIGNALG_TELEGRAM_CHAT_ID:-}"
+      POCKETSIGNALG_PUSH_WEBHOOK_URL: "${POCKETSIGNALG_PUSH_WEBHOOK_URL:-}"
+    volumes:
+      - pocketsignalg_data:/data
+
+volumes:
+  pocketsignalg_data:

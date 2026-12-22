@@ -27,9 +27,67 @@ CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY, user_id INTEGER REFER
 CREATE INDEX IF NOT EXISTS idx_signals_user_time ON signals(user_id,created_at);
 CREATE TABLE IF NOT EXISTS news_events(id INTEGER PRIMARY KEY, provider TEXT NOT NULL, event_key TEXT UNIQUE NOT NULL, title TEXT NOT NULL, currency TEXT, impact TEXT, event_time REAL NOT NULL, actual TEXT, forecast TEXT, previous TEXT);
 CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, channel TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING', created_at REAL NOT NULL, sent_at REAL);
-CREATE TABLE IF NOT EXISTS strategy_configs(id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, params_json TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS strategy_configs(id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT UNIQUE NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, params_json TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS backtests(id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, symbol TEXT NOT NULL, strategy TEXT NOT NULL, total INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, draws INTEGER NOT NULL, win_rate REAL, max_drawdown REAL, created_at REAL NOT NULL, details_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT NOT NULL, detail TEXT NOT NULL, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS trading_state(
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    mode TEXT NOT NULL DEFAULT 'DEMO' CHECK(mode IN ('DEMO','LIVE')),
+    auto_trading INTEGER NOT NULL DEFAULT 0,
+    emergency_stopped INTEGER NOT NULL DEFAULT 0,
+    demo_balance REAL NOT NULL DEFAULT 10000.0,
+    demo_starting_balance REAL NOT NULL DEFAULT 10000.0,
+    demo_peak_balance REAL NOT NULL DEFAULT 10000.0,
+    trade_amount REAL NOT NULL DEFAULT 10.0,
+    expiry_seconds INTEGER NOT NULL DEFAULT 60,
+    min_confidence REAL NOT NULL DEFAULT 65.0,
+    min_confirmations INTEGER NOT NULL DEFAULT 3,
+    selected_timeframe TEXT NOT NULL DEFAULT 'M1',
+    selected_symbol TEXT NOT NULL DEFAULT 'EURUSD',
+    live_authorized INTEGER NOT NULL DEFAULT 0,
+    halt_reason TEXT,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS risk_configs(
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    config_json TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS trades(
+    id INTEGER PRIMARY KEY,
+    idempotency_key TEXT UNIQUE,
+    mode TEXT NOT NULL CHECK(mode IN ('DEMO','LIVE')),
+    symbol TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK(direction IN ('CALL','PUT')),
+    timeframe TEXT NOT NULL DEFAULT 'M1',
+    amount REAL NOT NULL,
+    payout_pct REAL NOT NULL,
+    expiry_seconds INTEGER NOT NULL,
+    entry_price REAL NOT NULL,
+    exit_price REAL,
+    pnl REAL NOT NULL DEFAULT 0.0,
+    status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','SETTLED','REJECTED','CANCELLED')),
+    outcome TEXT CHECK(outcome IN ('WIN','LOSS','DRAW') OR outcome IS NULL),
+    source TEXT NOT NULL DEFAULT 'MANUAL',
+    confidence REAL NOT NULL DEFAULT 0.0,
+    ai_reason TEXT NOT NULL DEFAULT '',
+    latency_ms REAL NOT NULL DEFAULT 0.0,
+    data_source TEXT NOT NULL DEFAULT 'VALIDATED_FEED',
+    opened_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    settled_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_trades_mode_time ON trades(mode, opened_at);
+CREATE INDEX IF NOT EXISTS idx_trades_status_exp ON trades(status, expires_at);
+CREATE TABLE IF NOT EXISTS execution_logs(
+    id INTEGER PRIMARY KEY,
+    trade_id INTEGER,
+    level TEXT NOT NULL,
+    event TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    latency_ms REAL,
+    created_at REAL NOT NULL
+);
 """
 
 @contextmanager
@@ -44,6 +102,9 @@ def db():
         con.close()
 
 def init_db():
+    from risk_manager import DEFAULT_RISK_CONFIG
+    from strategies import default_configs
+    now = _now()
     with db() as con:
         con.executescript(SCHEMA)
         sql = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='symbols'").fetchone()[0]
@@ -54,6 +115,23 @@ def init_db():
                 market_type TEXT NOT NULL CHECK(market_type IN ('REAL','OTC')), enabled INTEGER NOT NULL DEFAULT 1)""")
             con.execute("INSERT INTO symbols(id,symbol,display_name,market_type,enabled) SELECT id,symbol,display_name,'REAL',enabled FROM symbols_legacy")
             con.execute("DROP TABLE symbols_legacy")
+        # Seed singleton state & risk rows if absent
+        con.execute(
+            "INSERT OR IGNORE INTO trading_state(id, mode, auto_trading, emergency_stopped, demo_balance, demo_starting_balance, demo_peak_balance, trade_amount, expiry_seconds, min_confidence, min_confirmations, selected_timeframe, selected_symbol, live_authorized, updated_at) VALUES(1,'DEMO',0,0,10000.0,10000.0,10000.0,10.0,60,65.0,3,'M1','EURUSD',0,?)",
+            (now,),
+        )
+        con.execute(
+            "INSERT OR IGNORE INTO risk_configs(id, config_json, updated_at) VALUES(1, ?, ?)",
+            (json.dumps(DEFAULT_RISK_CONFIG), now),
+        )
+        # Ensure all 11 strategy rows exist
+        for key, cfg in default_configs().items():
+            exists = con.execute("SELECT id FROM strategy_configs WHERE name=?", (key,)).fetchone()
+            if not exists:
+                con.execute(
+                    "INSERT INTO strategy_configs(user_id, name, enabled, params_json) VALUES(NULL, ?, ?, ?)",
+                    (key, 1 if cfg["enabled"] else 0, json.dumps({"weight": cfg["weight"], "params": cfg["params"]})),
+                )
 
 def _now(): return time.time()
 
@@ -261,7 +339,348 @@ def enqueue_notification(user_id: int | None, channel: str, title: str, body: st
     if channel not in ("dashboard","telegram","browser","mobile"): raise ValueError("Unsupported notification channel.")
     with db() as con: con.execute("INSERT INTO notifications(user_id,channel,title,body,created_at) VALUES(?,?,?,?,?)",(user_id,channel,title[:160],body[:2000],_now()))
 
-def dashboard_summary(user_id: int | None=None) -> dict:
-    return {"market_scope":"REAL_AND_OTC","timeframe":TIMEFRAME,"expiry_seconds":EXPIRY_SECONDS,"performance":performance(user_id),
-      "feed_state":"WAITING_FOR_POCKET_OPTION_PLAYWRIGHT","ai_state":"DISABLED_UNTIL_PROVIDER_CONFIGURED",
-      "fundamental_state":"EVENTS_REQUIRE_CONFIGURED_PROVIDER","execution_mode":"SIGNAL_ONLY"}
+def get_trading_state() -> dict[str, Any]:
+    with db() as con:
+        row = con.execute("SELECT * FROM trading_state WHERE id=1").fetchone()
+    if not row:
+        init_db()
+        with db() as con:
+            row = con.execute("SELECT * FROM trading_state WHERE id=1").fetchone()
+    d = dict(row)
+    d["auto_trading"] = bool(d["auto_trading"])
+    d["emergency_stopped"] = bool(d["emergency_stopped"])
+    d["live_authorized"] = bool(d["live_authorized"])
+    d["live_env_enabled"] = os.getenv("POCKETSIGNALG_ENABLE_LIVE", "false").strip().lower() in ("1", "true", "yes")
+    return d
+
+
+def update_trading_state(**updates: Any) -> dict[str, Any]:
+    allowed = {
+        "mode", "auto_trading", "emergency_stopped", "demo_balance",
+        "demo_starting_balance", "demo_peak_balance", "trade_amount",
+        "expiry_seconds", "min_confidence", "min_confirmations",
+        "selected_timeframe", "selected_symbol", "live_authorized", "halt_reason",
+    }
+    clean: dict[str, Any] = {}
+    for k, v in updates.items():
+        if k not in allowed:
+            continue
+        if k in ("auto_trading", "emergency_stopped", "live_authorized"):
+            clean[k] = 1 if v else 0
+        elif k == "mode":
+            m = str(v).upper()
+            if m not in ("DEMO", "LIVE"):
+                raise ValueError("Mode must be DEMO or LIVE.")
+            clean[k] = m
+        elif k == "selected_timeframe":
+            from timeframe_resampler import normalize_timeframe
+            clean[k] = normalize_timeframe(str(v))
+        else:
+            clean[k] = v
+    if clean:
+        clean["updated_at"] = _now()
+        cols = ", ".join(f"{k}=?" for k in clean.keys())
+        with db() as con:
+            con.execute(f"UPDATE trading_state SET {cols} WHERE id=1", tuple(clean.values()))
+    return get_trading_state()
+
+
+def get_risk_config() -> dict[str, Any]:
+    from risk_manager import DEFAULT_RISK_CONFIG, merge_risk_config
+    with db() as con:
+        row = con.execute("SELECT config_json FROM risk_configs WHERE id=1").fetchone()
+    if not row:
+        return dict(DEFAULT_RISK_CONFIG)
+    try:
+        return merge_risk_config(json.loads(row["config_json"]))
+    except Exception:
+        return dict(DEFAULT_RISK_CONFIG)
+
+
+def update_risk_config(updates: dict[str, Any]) -> dict[str, Any]:
+    from risk_manager import merge_risk_config
+    current = get_risk_config()
+    current.update(updates or {})
+    merged = merge_risk_config(current)
+    with db() as con:
+        con.execute("UPDATE risk_configs SET config_json=?, updated_at=? WHERE id=1", (json.dumps(merged), _now()))
+    audit(None, "RISK_CONFIG_UPDATED", json.dumps(merged))
+    return merged
+
+
+def get_strategy_configs() -> dict[str, dict[str, Any]]:
+    from strategies import default_configs, merge_configs
+    base = default_configs()
+    overrides: dict[str, dict[str, Any]] = {}
+    with db() as con:
+        rows = con.execute("SELECT name, enabled, params_json FROM strategy_configs").fetchall()
+    for row in rows:
+        name = row["name"]
+        if name not in base:
+            continue
+        try:
+            meta = json.loads(row["params_json"] or "{}")
+        except Exception:
+            meta = {}
+        overrides[name] = {
+            "enabled": bool(row["enabled"]),
+            "weight": meta.get("weight", base[name]["weight"]),
+            "params": meta.get("params", base[name]["params"]),
+        }
+    return merge_configs(overrides)
+
+
+def update_strategy_config(name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    from strategies import default_configs, merge_configs
+    if name not in default_configs():
+        raise ValueError(f"Unknown strategy: {name}")
+    current = get_strategy_configs()[name]
+    if "enabled" in payload:
+        current["enabled"] = bool(payload["enabled"])
+    if "weight" in payload:
+        current["weight"] = float(payload["weight"])
+    if isinstance(payload.get("params"), dict):
+        current["params"].update(payload["params"])
+    merged = merge_configs({name: current})[name]
+    with db() as con:
+        con.execute(
+            "INSERT INTO strategy_configs(user_id, name, enabled, params_json) VALUES(NULL,?,?,?) "
+            "ON CONFLICT(name) DO UPDATE SET enabled=excluded.enabled, params_json=excluded.params_json",
+            (name, 1 if merged["enabled"] else 0, json.dumps({"weight": merged["weight"], "params": merged["params"]})),
+        )
+    audit(None, "STRATEGY_UPDATED", f"{name}: enabled={merged['enabled']} weight={merged['weight']}")
+    return merged
+
+
+def compute_risk_metrics(mode: str = "DEMO", now: float | None = None) -> dict[str, Any]:
+    ts = _now() if now is None else now
+    day_start = datetime.fromtimestamp(ts, tz=timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    with db() as con:
+        today_rows = con.execute(
+            "SELECT pnl, status, outcome, settled_at, opened_at FROM trades WHERE mode=? AND opened_at>=? ORDER BY opened_at ASC",
+            (mode, day_start),
+        ).fetchall()
+        all_settled = con.execute(
+            "SELECT pnl, outcome, settled_at FROM trades WHERE mode=? AND status='SETTLED' ORDER BY COALESCE(settled_at, opened_at) DESC LIMIT 200",
+            (mode,),
+        ).fetchall()
+        agg = con.execute(
+            """SELECT COUNT(*) total,
+                      SUM(outcome='WIN') wins,
+                      SUM(outcome='LOSS') losses,
+                      SUM(outcome='DRAW') draws,
+                      COALESCE(SUM(CASE WHEN pnl>0 THEN pnl ELSE 0 END), 0) gross_profit,
+                      COALESCE(SUM(CASE WHEN pnl<0 THEN ABS(pnl) ELSE 0 END), 0) gross_loss,
+                      COALESCE(SUM(pnl), 0) net_pnl,
+                      COALESCE(AVG(latency_ms), 0) avg_latency_ms
+               FROM trades WHERE mode=? AND status='SETTLED'""",
+            (mode,),
+        ).fetchone()
+
+    daily_pnl = sum(float(r["pnl"] or 0.0) for r in today_rows if r["status"] == "SETTLED")
+    daily_trades = len(today_rows)
+    consecutive_losses = 0
+    last_loss_time: float | None = None
+    for row in all_settled:
+        if row["outcome"] == "LOSS":
+            if last_loss_time is None and row["settled_at"] is not None:
+                last_loss_time = float(row["settled_at"])
+            consecutive_losses += 1
+        elif row["outcome"] == "WIN":
+            break
+
+    total = int(agg["total"] or 0)
+    wins = int(agg["wins"] or 0)
+    losses = int(agg["losses"] or 0)
+    draws = int(agg["draws"] or 0)
+    gross_profit = round(float(agg["gross_profit"] or 0.0), 2)
+    gross_loss = round(float(agg["gross_loss"] or 0.0), 2)
+    net_pnl = round(float(agg["net_pnl"] or 0.0), 2)
+    expectancy = round(net_pnl / total, 4) if total else 0.0
+
+    state = get_trading_state()
+    peak = float(state["demo_peak_balance"]) if mode == "DEMO" else 0.0
+    bal = float(state["demo_balance"]) if mode == "DEMO" else 0.0
+    drawdown_usd = round(max(0.0, peak - bal), 2) if mode == "DEMO" else 0.0
+    drawdown_pct = round(drawdown_usd / peak * 100.0, 2) if peak > 0 else 0.0
+
+    return {
+        "mode": mode,
+        "daily_pnl": round(daily_pnl, 2),
+        "daily_trades": daily_trades,
+        "consecutive_losses": consecutive_losses,
+        "last_loss_time": last_loss_time,
+        "total_trades": total,
+        "wins": wins,
+        "losses": losses,
+        "draws": draws,
+        "win_rate": round(wins / total * 100.0, 2) if total else None,
+        "total_profit": gross_profit,
+        "total_loss": gross_loss,
+        "net_result": net_pnl,
+        "expectancy": expectancy,
+        "drawdown_usd": drawdown_usd,
+        "drawdown_pct": drawdown_pct,
+        "avg_latency_ms": round(float(agg["avg_latency_ms"] or 0.0), 3),
+    }
+
+
+def get_chart_payload(symbol: str, timeframe: str = "M1", limit: int = 120) -> dict[str, Any]:
+    """Return validated candles (resampled if > M1) plus EMA 9/21/50 and RSI 14 series."""
+    from timeframe_resampler import normalize_timeframe, resample_candles
+    from strategies import ema_series, rsi_series
+
+    tf = normalize_timeframe(timeframe)
+    raw_1m = get_candles(symbol, 2000) if symbol else []
+    bars = resample_candles(raw_1m, tf) if tf != "M1" else raw_1m
+    bars = bars[-min(max(int(limit), 10), 500):]
+    if not bars:
+        return {"symbol": symbol, "timeframe": tf, "items": [], "indicators": {"ema9": [], "ema21": [], "ema50": [], "rsi14": []}, "available_1m_candles": len(raw_1m)}
+    closes = [float(b["close"]) for b in bars]
+    def _clean(seq):
+        return [round(x, 8) if x is not None else None for x in seq]
+    return {
+        "symbol": symbol,
+        "timeframe": tf,
+        "available_1m_candles": len(raw_1m),
+        "items": bars,
+        "indicators": {
+            "ema9": _clean(ema_series(closes, 9)),
+            "ema21": _clean(ema_series(closes, 21)),
+            "ema50": _clean(ema_series(closes, 50)),
+            "rsi14": [round(x, 2) if x is not None else None for x in rsi_series(closes, 14)],
+        },
+    }
+
+
+def analyse_symbol(symbol: str, timeframe: str = "M1", now: float | None = None) -> dict[str, Any]:
+    """Full 11-strategy + AI analysis for a symbol/timeframe from validated stored candles."""
+    from candle_feed import validate_normalized_feed
+    from instruments import currencies_for
+    from timeframe_resampler import normalize_timeframe, resample_candles
+    from strategies import consensus_decision
+    from ai_engine import evaluate_ai_analysis
+
+    ts = _now() if now is None else now
+    tf = normalize_timeframe(timeframe)
+    state = get_trading_state()
+    raw_1m = get_candles(symbol, 2000) if symbol else []
+
+    if len(raw_1m) < 50:
+        empty_consensus = {
+            "signal": "WAIT",
+            "reason": f"Need at least 50 verified 1-minute candles for {symbol or 'instrument'} (have {len(raw_1m)}).",
+            "data_status": "UNAVAILABLE",
+            "confidence": 0.0,
+            "indicators": {},
+            "votes": [],
+            "timeframe": tf,
+            "expiry_seconds": int(state["expiry_seconds"]),
+        }
+        return {
+            **empty_consensus,
+            "symbol": symbol or "unselected",
+            "provider": "Pocket Option Playwright",
+            "feed_age_seconds": None,
+            "news_events": [],
+            "ai": evaluate_ai_analysis(empty_consensus),
+        }
+
+    # Validate latest 1m window strictly
+    check_slice = raw_1m[-500:]
+    normalized = {
+        "symbol": symbol,
+        "timeframe": "1m",
+        "candles": [
+            {k: c[k] for k in ("open", "high", "low", "close", "close_time")} | {"complete": True}
+            for c in check_slice
+        ],
+    }
+    check = validate_normalized_feed(normalized, ts)
+    feed_age = max(0.0, ts - float(raw_1m[-1]["close_time"]))
+    if not check.ok:
+        rej = {
+            "signal": "WAIT",
+            "reason": check.reason,
+            "data_status": "UNAVAILABLE",
+            "confidence": 0.0,
+            "indicators": {},
+            "votes": [],
+            "timeframe": tf,
+            "expiry_seconds": int(state["expiry_seconds"]),
+        }
+        return {
+            **rej,
+            "symbol": symbol,
+            "provider": "Pocket Option Playwright",
+            "feed_age_seconds": round(feed_age, 1),
+            "news_events": [],
+            "ai": evaluate_ai_analysis(rej, feed_age_seconds=feed_age),
+        }
+
+    bars = resample_candles(raw_1m, tf) if tf != "M1" else list(check.candles)
+    cur_codes = currencies_for(symbol)
+    blocked, events = news_blackout(cur_codes)
+    cfgs = get_strategy_configs()
+    decision = consensus_decision(
+        bars,
+        configs=cfgs,
+        candles_1m=raw_1m,
+        news_blocked=blocked,
+        min_confidence=float(state["min_confidence"]),
+        min_confirmations=int(state["min_confirmations"]),
+        timeframe=tf,
+        expiry_seconds=int(state["expiry_seconds"]),
+    )
+    perf = compute_risk_metrics(state["mode"], now=ts)
+    ai = evaluate_ai_analysis(
+        decision,
+        historical_perf={"total": perf["total_trades"], "win_rate": perf["win_rate"]},
+        feed_age_seconds=feed_age,
+        max_feed_age=float(get_risk_config()["max_feed_age_sec"]),
+    )
+    return {
+        **decision,
+        "symbol": symbol,
+        "provider": "Pocket Option Playwright",
+        "feed_age_seconds": round(feed_age, 1),
+        "news_events": events,
+        "ai": ai,
+    }
+
+
+def dashboard_summary(user_id: int | None = None) -> dict[str, Any]:
+    state = get_trading_state()
+    mode = state["mode"]
+    metrics = compute_risk_metrics(mode)
+    sym = state.get("selected_symbol") or "EURUSD"
+    latest = get_candles(sym, 1)
+    now = _now()
+    feed_age = max(0.0, now - float(latest[-1]["close_time"])) if latest else None
+    live = bool(feed_age is not None and feed_age <= float(get_risk_config()["max_feed_age_sec"]))
+    return {
+        "market_scope": "REAL_AND_OTC",
+        "timeframe": state.get("selected_timeframe", "M1"),
+        "expiry_seconds": int(state["expiry_seconds"]),
+        "mode": mode,
+        "auto_trading": state["auto_trading"],
+        "emergency_stopped": state["emergency_stopped"],
+        "halt_reason": state.get("halt_reason"),
+        "live_env_enabled": state["live_env_enabled"],
+        "live_authorized": state["live_authorized"],
+        "demo_balance": round(float(state["demo_balance"]), 2),
+        "demo_starting_balance": round(float(state["demo_starting_balance"]), 2),
+        "demo_peak_balance": round(float(state["demo_peak_balance"]), 2),
+        "trade_amount": round(float(state["trade_amount"]), 2),
+        "selected_symbol": sym,
+        "selected_timeframe": state.get("selected_timeframe", "M1"),
+        "feed_live": live,
+        "feed_age_seconds": round(feed_age, 1) if feed_age is not None else None,
+        "feed_state": "LIVE_VALIDATED" if live else "WAITING_FOR_VERIFIED_CANDLES",
+        "ai_state": "ACTIVE_QUANTITATIVE_ENGINE",
+        "fundamental_state": "EVENTS_REQUIRE_CONFIGURED_PROVIDER",
+        "execution_mode": "DEMO_READY" if mode == "DEMO" else ("LIVE_AUTHORIZED" if (state["live_env_enabled"] and state["live_authorized"]) else "LIVE_LOCKED"),
+        "metrics": metrics,
+        "performance": performance(user_id),
+    }
+

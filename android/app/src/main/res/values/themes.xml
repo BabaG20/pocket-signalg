@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.PocketSignalG" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/psg_blue</item>
+        <item name="colorSecondary">@color/psg_cyan</item>
+        <item name="android:windowBackground">@color/psg_bg</item>
+        <item name="android:statusBarColor">@color/psg_bg</item>
+        <item name="android:navigationBarColor">@color/psg_elev</item>
+    </style>
+</resources>

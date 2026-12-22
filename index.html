@@ -1,115 +1,451 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111217"><title>PocketSignalG — G One Global</title>
-<link rel="stylesheet" href="/styles.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#060913">
+  <title>PocketSignalG — AI Autonomous Trader</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%230F1B33'/%3E%3Cpath d='M8 22L14 15L19 19L27 10' stroke='%2310B981' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<div class="shell">
-<aside class="sidebar">
-  <div class="brand"><div class="brand-mark">G</div><div><b>PocketSignalG</b><small>G ONE GLOBAL</small></div></div>
-  <nav id="nav">
-    <a class="active" href="#overview">Overview</a><a href="#scanner">Market scanner</a><a href="#signals">Signals</a>
-    <a href="#analysis">Chart analysis</a><a href="#strategies">Strategies</a><a href="#history">Signal history</a>
-    <a href="#analytics">Analytics</a><a href="#notifications">Notifications</a><a href="#settings">System</a>
-  </nav>
-  <div class="side-note"><span class="dot red" id="statusDot"></span><div><b>Market bridge</b><small id="sideStatus">Not connected</small></div></div>
-</aside>
-<main>
-<header>
-  <div><p class="eyebrow">G ONE GLOBAL · MARKET INTELLIGENCE</p><h1>PocketSignalG</h1>
-  <p class="muted">Pocket Option · REAL + OTC · 1-minute timeframe · 60-second expiry · signal-only</p></div>
-  <div class="status-pill"><span class="dot red" id="headerDot"></span><span id="statusText">WAITING FOR POCKET OPTION</span></div>
-</header>
+  <div class="app-shell">
+    <!-- A. Header -->
+    <header class="top-header">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="28" height="28" fill="none">
+            <rect width="36" height="36" rx="9" fill="#0F1B33" stroke="#3B82F6" stroke-width="1.5"/>
+            <path d="M9 24V16M14 24V11M19 24V18M24 24V9M29 24V14" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+            <path d="M8 22L14 15L19 19L27 10" stroke="#10B981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="27" cy="10" r="2.5" fill="#10B981"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>PocketSignalG</h1>
+          <span class="brand-sub">AI AUTONOMOUS TRADER</span>
+        </div>
+      </div>
 
-<section id="overview" class="stats">
-  <article><label>TIMEFRAME</label><strong>1 MIN</strong></article>
-  <article><label>EXPIRY</label><strong>60 SEC</strong></article>
-  <article><label>MARKET SCOPE</label><strong>REAL + OTC</strong></article>
-  <article><label>LIVE CANDLES</label><strong id="feedState">WAITING</strong></article>
-</section>
+      <div class="header-status">
+        <div class="conn-pill" id="connPill" role="status" aria-live="polite">
+          <span class="conn-dot offline" id="connDot"></span>
+          <span id="connText">OFFLINE</span>
+        </div>
+        <div class="signal-bars" id="signalBars" aria-label="Connection signal strength" data-level="0">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <button type="button" class="icon-btn" id="openSettingsBtn" aria-label="Open Settings">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
 
-<section class="panel bridge-panel">
-  <div class="panel-head"><div><h2>Playwright browser connection</h2><p class="muted">Read-only connection to the Pocket Option chart opened on this PC.</p></div><span class="tag gold" id="bridgeBadge">BRIDGE STARTING</span></div>
-  <div class="bridge-steps">
-    <div><b>01 · Browser</b><span>Open Pocket Option in the Playwright Edge window and log in yourself.</span></div>
-    <div><b>02 · Instrument</b><span>Choose the same pair below in Pocket Option and keep its chart on 1M.</span></div>
-    <div><b>03 · Data</b><span>Bridge accepts only explicit, complete OHLC candles for the selected pair.</span></div>
-  </div>
-  <div class="bridge-status"><span>Bridge:</span><b id="bridgeState">Checking…</b><span>Last capture:</span><b id="bridgeCapture">—</b><span>Selected pair:</span><b id="bridgePair">EURUSD</b></div>
-  <p class="feed-message" id="bridgeMessage">No market data is assumed. A CALL/PUT signal remains blocked until the chart feed is verified.</p>
-</section>
-
-<section class="main-grid">
-  <article class="panel chart-panel">
-    <div class="panel-head"><div><h2>Live 1-minute chart</h2><p class="muted">Candles are drawn from validated Pocket Option data only.</p></div>
-      <select id="pair">
-        <optgroup label="REAL"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option><option value="USDJPY">USD/JPY</option><option value="AUDUSD">AUD/USD</option><option value="USDCAD">USD/CAD</option><option value="USDCHF">USD/CHF</option><option value="NZDUSD">NZD/USD</option><option value="EURGBP">EUR/GBP</option><option value="EURJPY">EUR/JPY</option><option value="GBPJPY">GBP/JPY</option><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></optgroup>
-        <optgroup label="OTC"><option value="EURUSD_otc">EUR/USD OTC</option><option value="GBPUSD_otc">GBP/USD OTC</option><option value="USDJPY_otc">USD/JPY OTC</option><option value="AUDUSD_otc">AUD/USD OTC</option><option value="USDCAD_otc">USD/CAD OTC</option><option value="USDCHF_otc">USD/CHF OTC</option><option value="NZDUSD_otc">NZD/USD OTC</option><option value="AUDCAD_otc">AUD/CAD OTC</option><option value="AUDCHF_otc">AUD/CHF OTC</option><option value="AUDJPY_otc">AUD/JPY OTC</option><option value="CADCHF_otc">CAD/CHF OTC</option><option value="CADJPY_otc">CAD/JPY OTC</option><option value="CHFJPY_otc">CHF/JPY OTC</option><option value="EURAUD_otc">EUR/AUD OTC</option><option value="EURCAD_otc">EUR/CAD OTC</option><option value="EURCHF_otc">EUR/CHF OTC</option><option value="EURGBP_otc">EUR/GBP OTC</option><option value="EURJPY_otc">EUR/JPY OTC</option><option value="GBPAUD_otc">GBP/AUD OTC</option><option value="GBPCAD_otc">GBP/CAD OTC</option><option value="GBPCHF_otc">GBP/CHF OTC</option><option value="GBPJPY_otc">GBP/JPY OTC</option><option value="NZDJPY_otc">NZD/JPY OTC</option></optgroup>
-      </select>
+    <!-- Emergency/Halt Banner -->
+    <div class="alert-banner hidden" id="haltBanner" role="alert">
+      <span id="haltBannerText">Emergency Stop active. Trading halted.</span>
+      <button type="button" class="btn-outline-sm" id="bannerResetStopBtn">Reset Stop</button>
     </div>
-    <div class="chart-wrap" id="chartWrap"><div class="empty-chart"><div class="pulse-icon">◎</div><h3 id="chartTitle">Waiting for verified candles</h3><p id="chartMessage">Choose the same instrument in Pocket Option. No synthetic chart is displayed.</p></div></div>
-    <div class="chart-foot"><span>Source: <b>Pocket Option · Playwright</b></span><span>Last update: <b id="updatedAt">—</b></span><span>Latest close: <b id="lastPrice">—</b></span></div>
-  </article>
 
-  <article id="signals" class="panel signal-panel">
-    <div class="panel-head"><div><h2>Current signal</h2><p class="muted">Weighted strategy consensus</p></div><span class="tag">1M / 60s</span></div>
-    <div class="signal-wait" id="signalState"><span class="wait-icon">—</span><strong>WAIT</strong><small>Signal generation is waiting for verified data.</small></div>
-    <div class="rule"><span>Confidence</span><b id="confidence">—</b></div>
-    <div class="rule"><span>Confirmations</span><b id="votes">—</b></div>
-    <div class="rule"><span>RSI 14</span><b id="rsi">—</b></div>
-    <div class="rule"><span>Expiry</span><b>60 seconds</b></div>
-    <button id="checkSignal">Check signal now</button>
-    <p class="disclaimer">Informational signals only. No orders are placed. Binary options carry substantial risk; no accuracy or profit is guaranteed.</p>
-  </article>
-</section>
+    <!-- Main View Container -->
+    <main class="view-container">
+      <!-- TAB 1: DASHBOARD -->
+      <section class="tab-view active" id="view-dashboard" data-tab="dashboard">
+        <!-- B. Account Statistics -->
+        <div class="kpi-grid" aria-label="Account statistics">
+          <article class="kpi-card">
+            <span class="kpi-label">DEMO BALANCE</span>
+            <strong class="kpi-val num" id="statBalance">—</strong>
+            <small class="kpi-hint" id="statModeBadge">DEMO LEDGER</small>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">TODAY'S PROFIT</span>
+            <strong class="kpi-val num" id="statTodayProfit">$0.00</strong>
+            <small class="kpi-hint" id="statDailyTrades">0 trades today</small>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">WIN RATE</span>
+            <strong class="kpi-val num" id="statWinRate">—</strong>
+            <small class="kpi-hint" id="statWL">0W · 0L</small>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">TOTAL TRADES</span>
+            <strong class="kpi-val num" id="statTotalTrades">0</strong>
+            <small class="kpi-hint" id="statFeedHint">Awaiting feed</small>
+          </article>
+        </div>
 
-<section id="scanner" class="panel">
-  <div class="panel-head"><div><h2>Instrument scanner</h2><p class="muted">Pairs appear here only after the broker feed supplies validated candles.</p></div><span class="tag gold" id="scannerCount">0 VERIFIED PAIRS</span></div>
-  <div id="scannerList" class="empty-list">Waiting for the first verified REAL or OTC pair.</div>
-</section>
+        <div class="dashboard-grid">
+          <!-- C. Live Trading Chart -->
+          <section class="card chart-card">
+            <div class="card-head chart-head">
+              <div class="pair-wrap">
+                <select id="pairSelect" aria-label="Select market pair" class="pair-select"></select>
+                <span class="market-badge" id="marketTypeBadge">REAL</span>
+                <span class="live-price num" id="lastPrice">—</span>
+              </div>
+              <div class="tf-group" role="group" aria-label="Timeframe selector">
+                <button type="button" class="tf-btn active" data-tf="M1">M1</button>
+                <button type="button" class="tf-btn" data-tf="M5">M5</button>
+                <button type="button" class="tf-btn" data-tf="M15">M15</button>
+                <button type="button" class="tf-btn" data-tf="M30">M30</button>
+                <button type="button" class="tf-btn" data-tf="H1">H1</button>
+              </div>
+            </div>
 
-<section id="analysis" class="panel">
-  <div class="panel-head"><div><h2>Technical chart analysis</h2><p class="muted">Calculated from completed 1-minute candles.</p></div><span class="tag">LIVE CALCULATIONS</span></div>
-  <div class="metrics" id="indicatorGrid">
-    <div><label>EMA 9 / 21 / 50</label><b>Awaiting data</b></div><div><label>RSI 14</label><b>Awaiting data</b></div>
-    <div><label>MACD / Signal</label><b>Awaiting data</b></div><div><label>ATR 14</label><b>Awaiting data</b></div>
-    <div><label>Bollinger bands</label><b>Awaiting data</b></div><div><label>Support / resistance</label><b>Awaiting data</b></div>
-    <div><label>Stochastic %K</label><b>Awaiting data</b></div><div><label>ROC</label><b>Awaiting data</b></div>
+            <div class="ema-legend">
+              <span class="leg ema9"><i></i>EMA 9: <b id="legEma9">—</b></span>
+              <span class="leg ema21"><i></i>EMA 21: <b id="legEma21">—</b></span>
+              <span class="leg ema50"><i></i>EMA 50: <b id="legEma50">—</b></span>
+              <span class="leg rsi">RSI 14: <b id="legRsi">—</b></span>
+              <span class="chart-meta" id="chartMeta">M1 · Pocket Option Playwright</span>
+            </div>
+
+            <div class="chart-box" id="chartWrap">
+              <div class="empty-chart">
+                <div class="empty-ring">◎</div>
+                <h3>Waiting for verified broker candles</h3>
+                <p>Connect the Pocket Option bridge to stream OHLC candles. No synthetic chart data is shown.</p>
+              </div>
+            </div>
+
+            <div class="rsi-box" id="rsiWrap"></div>
+
+            <div class="chart-foot">
+              <span>Bridge: <b id="bridgeStatusText">Checking…</b></span>
+              <span>Feed Age: <b id="feedAgeText">—</b></span>
+              <span>Updated: <b id="updatedAtText">—</b></span>
+            </div>
+          </section>
+
+          <!-- D. AI Analysis Panel -->
+          <section class="card ai-card">
+            <div class="card-head">
+              <div>
+                <h2 class="ai-title">AI Analysis</h2>
+                <p class="muted">11-Strategy Quantitative Consensus</p>
+              </div>
+              <span class="ai-badge" id="aiRegimeBadge">WAITING</span>
+            </div>
+
+            <div class="ai-rec-row">
+              <div class="rec-pill wait" id="aiRecPill">WAIT</div>
+              <div class="conf-block">
+                <div class="conf-top">
+                  <span>AI Confidence</span>
+                  <strong class="num" id="aiConfidenceVal">0.0%</strong>
+                </div>
+                <div class="conf-bar">
+                  <div class="conf-fill" id="aiConfidenceFill" style="width:0%"></div>
+                </div>
+                <small class="muted" id="aiAgreementText">0/0 strategies aligned</small>
+              </div>
+            </div>
+
+            <div class="ai-metrics-grid">
+              <div class="ai-metric"><span>Trend</span><b id="aiTrend">Unavailable</b></div>
+              <div class="ai-metric"><span>Momentum</span><b id="aiMomentum">Unavailable</b></div>
+              <div class="ai-metric"><span>RSI 14</span><b class="num" id="aiRsi">—</b></div>
+              <div class="ai-metric"><span>MACD</span><b class="num" id="aiMacd">—</b></div>
+              <div class="ai-metric"><span>Volatility</span><b id="aiVolatility">Unavailable</b></div>
+              <div class="ai-metric"><span>Confirmations</span><b class="num" id="aiVotes">—</b></div>
+            </div>
+
+            <div class="ai-explain">
+              <span class="explain-label">DECISION EXPLANATION</span>
+              <p id="aiExplanation">Waiting for at least 50 fresh, validated candles before generating CALL, PUT, or WAIT recommendations.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- E. Trading Controls + F. Main Trading Buttons -->
+        <section class="card controls-card">
+          <div class="controls-row">
+            <div class="ctrl-group">
+              <label>Mode</label>
+              <div class="mode-toggle" role="group" aria-label="Trading mode">
+                <button type="button" class="mode-btn active" id="modeDemoBtn" data-mode="DEMO">DEMO</button>
+                <button type="button" class="mode-btn live-locked" id="modeLiveBtn" data-mode="LIVE">LIVE</button>
+              </div>
+            </div>
+            <div class="ctrl-group">
+              <label for="autoTradeSwitch">Auto Trading</label>
+              <button type="button" class="auto-btn" id="autoTradeSwitch" aria-pressed="false">
+                <span class="switch-knob"></span>
+                <span id="autoTradeLabel">OFF</span>
+              </button>
+            </div>
+            <div class="ctrl-group">
+              <label for="tradeAmountInput">Trade Amount ($)</label>
+              <input type="number" id="tradeAmountInput" min="1" max="50000" step="1" value="10">
+            </div>
+            <div class="ctrl-group">
+              <label for="expirySelect">Expiry Time</label>
+              <select id="expirySelect">
+                <option value="60">60 sec (1M)</option>
+                <option value="120">120 sec (2M)</option>
+                <option value="180">180 sec (3M)</option>
+                <option value="300">300 sec (5M)</option>
+                <option value="900">900 sec (15M)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="action-buttons">
+            <button type="button" class="trade-btn call-btn" id="callBtn">
+              <span class="btn-arrow">▲</span>
+              <span>CALL / HIGHER</span>
+            </button>
+            <button type="button" class="trade-btn put-btn" id="putBtn">
+              <span class="btn-arrow">▼</span>
+              <span>PUT / LOWER</span>
+            </button>
+            <button type="button" class="trade-btn stop-btn" id="emergencyStopBtn">
+              <span class="btn-arrow">■</span>
+              <span id="emergencyStopLabel">EMERGENCY STOP</span>
+            </button>
+          </div>
+          <div class="trade-feedback" id="tradeFeedback" role="status" aria-live="polite"></div>
+        </section>
+
+        <!-- G. Performance Overview -->
+        <section class="card perf-card">
+          <div class="card-head">
+            <h2>Performance Overview</h2>
+            <span class="muted" id="perfLatency">Avg latency: —</span>
+          </div>
+          <div class="perf-grid">
+            <div class="perf-item">
+              <span>Total Profit</span>
+              <strong class="num pos" id="perfProfit">$0.00</strong>
+            </div>
+            <div class="perf-item">
+              <span>Total Loss</span>
+              <strong class="num neg" id="perfLoss">$0.00</strong>
+            </div>
+            <div class="perf-item">
+              <span>Drawdown</span>
+              <strong class="num warn" id="perfDrawdown">0.00%</strong>
+            </div>
+            <div class="perf-item">
+              <span>Net Result</span>
+              <strong class="num" id="perfNet">$0.00</strong>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 2: SIGNALS & SCANNER -->
+      <section class="tab-view" id="view-signals" data-tab="signals">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Live Strategy Consensus</h2>
+              <p class="muted">All 11 independent modules evaluated on verified candles.</p>
+            </div>
+            <button type="button" class="btn-blue-sm" id="refreshSignalBtn">Refresh Signal</button>
+          </div>
+          <div class="strategy-votes-grid" id="strategyVotesGrid">
+            <p class="muted">Waiting for validated candles…</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>REAL &amp; OTC Scanner</h2>
+              <p class="muted">Tap any pair to load its chart and analysis.</p>
+            </div>
+            <div class="scanner-filters">
+              <button type="button" class="chip active" data-scan-filter="ALL">ALL</button>
+              <button type="button" class="chip" data-scan-filter="REAL">REAL</button>
+              <button type="button" class="chip" data-scan-filter="OTC">OTC</button>
+            </div>
+          </div>
+          <div class="scanner-summary" id="scannerSummary">Loading instruments…</div>
+          <div class="scanner-grid" id="scannerGrid"></div>
+        </section>
+      </section>
+
+      <!-- TAB 3: TRADE HISTORY -->
+      <section class="tab-view" id="view-history" data-tab="history">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Executed Trades</h2>
+              <p class="muted">Actual DEMO/LIVE ledger reconciled against observed candle prices.</p>
+            </div>
+            <button type="button" class="btn-outline-sm" id="refreshTradesBtn">Refresh</button>
+          </div>
+          <div class="table-wrap" id="tradesTableWrap">No trades recorded yet.</div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Signal History</h2>
+            <span class="muted">One signal per candle interval</span>
+          </div>
+          <div class="table-wrap" id="signalsTableWrap">No verified signals recorded yet.</div>
+        </section>
+      </section>
+
+      <!-- TAB 4: ANALYTICS -->
+      <section class="tab-view" id="view-analytics" data-tab="analytics">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Walk-Forward Backtest &amp; Validation</h2>
+              <p class="muted">Strict chronological out-of-sample split (60% in-sample / 40% out-of-sample). No look-ahead.</p>
+            </div>
+            <button type="button" class="btn-blue-sm" id="runBacktestBtn">Run Backtest</button>
+          </div>
+          <div class="perf-grid" id="backtestMetrics">
+            <div class="perf-item"><span>Total</span><strong class="num" id="btTotal">0</strong></div>
+            <div class="perf-item"><span>Win Rate</span><strong class="num" id="btWinRate">—</strong></div>
+            <div class="perf-item"><span>Expectancy</span><strong class="num" id="btExpectancy">—</strong></div>
+            <div class="perf-item"><span>Max Drawdown</span><strong class="num" id="btDrawdown">—</strong></div>
+          </div>
+          <div class="bt-split" id="btSplit"></div>
+          <p class="muted" id="btStatus">Requires at least 52 verified 1-minute candles for the selected pair.</p>
+          <div class="equity-chart" id="equityChartWrap"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>AI Parameter Recommendations</h2>
+            <span class="ai-badge">ADVISORY</span>
+          </div>
+          <div id="aiRecsList" class="recs-list">Loading AI recommendations…</div>
+        </section>
+      </section>
+
+      <!-- TAB 5: RISK MANAGER -->
+      <section class="tab-view" id="view-risk" data-tab="risk">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Risk Management Engine</h2>
+              <p class="muted">Auto-trading stops immediately whenever any safeguard triggers.</p>
+            </div>
+            <span class="ai-badge" id="riskStatusBadge">9 RULES ACTIVE</span>
+          </div>
+
+          <form id="riskForm" class="risk-form">
+            <label>Max Risk / Trade (%)<input type="number" step="0.1" min="0.1" max="25" name="max_risk_pct"></label>
+            <label>Max Trade Amount ($)<input type="number" step="1" min="1" max="50000" name="max_trade_amount"></label>
+            <label>Max Daily Loss ($)<input type="number" step="1" min="1" max="100000" name="max_daily_loss"></label>
+            <label>Max Consecutive Losses<input type="number" step="1" min="1" max="50" name="max_consecutive_losses"></label>
+            <label>Max Trades / Day<input type="number" step="1" min="1" max="500" name="max_trades_per_day"></label>
+            <label>Min Payout (%)<input type="number" step="1" min="50" max="100" name="min_payout_pct"></label>
+            <label>Max Drawdown (%)<input type="number" step="0.5" min="1" max="80" name="max_drawdown_pct"></label>
+            <label>Loss Cooldown (sec)<input type="number" step="10" min="0" max="3600" name="cooldown_after_loss_sec"></label>
+            <label>Stale Feed Limit (sec)<input type="number" step="5" min="15" max="600" name="max_feed_age_sec"></label>
+            <label class="checkbox-field"><input type="checkbox" name="martingale_enabled"> Allow Martingale (OFF by default)</label>
+            <div class="form-actions">
+              <button type="submit" class="btn-blue-sm">Save Risk Limits</button>
+              <span class="muted" id="riskSaveMsg"></span>
+            </div>
+          </form>
+        </section>
+      </section>
+
+      <!-- TAB 6: MORE -->
+      <section class="tab-view" id="view-more" data-tab="more">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Strategy Manager (11 Modules)</h2>
+              <p class="muted">Toggle individual strategies and adjust consensus weights.</p>
+            </div>
+          </div>
+          <div id="strategyManagerList" class="strat-mgr-list">Loading strategies…</div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>System Health &amp; Modules</h2>
+            <span class="ai-badge" id="systemVersion">v2.0.0</span>
+          </div>
+          <div class="health-grid" id="healthGrid"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Execution &amp; Audit Logs</h2>
+            <button type="button" class="btn-outline-sm" id="testNotifBtn">Test Alert</button>
+          </div>
+          <div class="table-wrap" id="logsTableWrap">No execution logs yet.</div>
+        </section>
+      </section>
+    </main>
+
+    <!-- H. Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Primary">
+      <button type="button" class="nav-btn active" data-target="dashboard" aria-current="page">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Dashboard</span>
+      </button>
+      <button type="button" class="nav-btn" data-target="signals">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span>Signals</span>
+      </button>
+      <button type="button" class="nav-btn" data-target="history">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+        <span>History</span>
+      </button>
+      <button type="button" class="nav-btn" data-target="analytics">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>Analytics</span>
+      </button>
+      <button type="button" class="nav-btn" data-target="risk">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Risk</span>
+      </button>
+      <button type="button" class="nav-btn" data-target="more">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+        <span>More</span>
+      </button>
+    </nav>
   </div>
-  <p id="analysisReason" class="feed-message">Technical indicators activate after at least 50 valid completed candles. Fundamental calendar data is not connected yet.</p>
-</section>
 
-<section id="strategies" class="panel">
-  <div class="panel-head"><div><h2>Multi-strategy engine</h2><p class="muted">Each strategy votes independently; no single indicator controls the signal.</p></div></div>
-  <div id="strategyList" class="strategy-list">Loading strategy modules…</div>
-</section>
+  <!-- Settings Dialog (No Login / No Broker Credentials in Client) -->
+  <dialog id="settingsDialog" class="modal">
+    <form method="dialog" class="modal-body">
+      <div class="modal-head">
+        <h3>Terminal Settings</h3>
+        <button type="submit" value="close" class="icon-btn" aria-label="Close settings">✕</button>
+      </div>
+      <p class="muted">No login is required. Broker credentials are kept exclusively inside the backend encrypted vault and never stored in this client or APK.</p>
+      <div class="setting-block">
+        <label for="apiKeyInput">Optional Backend API Token</label>
+        <input type="text" id="apiKeyInput" placeholder="Leave empty for local loopback mode" autocomplete="off">
+        <small class="muted">Only needed when connecting to a remote cloud server with <code>POCKETSIGNALG_API_KEY</code> set.</small>
+      </div>
+      <div class="setting-block">
+        <label for="demoResetAmount">Reset Virtual DEMO Balance ($)</label>
+        <div class="inline-row">
+          <input type="number" id="demoResetAmount" value="10000" min="100" max="1000000" step="100">
+          <button type="button" class="btn-outline-sm" id="resetDemoBtn">Reset Demo</button>
+        </div>
+      </div>
+      <div class="setting-block">
+        <label>Consensus Gate</label>
+        <div class="inline-row">
+          <label class="mini-lbl">Min Conf % <input type="number" id="minConfInput" min="50" max="95" value="65"></label>
+          <label class="mini-lbl">Min Votes <input type="number" id="minVotesInput" min="1" max="11" value="3"></label>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-blue-sm" id="saveSettingsBtn">Save Settings</button>
+      </div>
+      <div class="muted" id="settingsFeedback"></div>
+    </form>
+  </dialog>
 
-<section id="history" class="panel">
-  <div class="panel-head"><div><h2>Signal history</h2><p class="muted">One signal per instrument candle; outcomes need an observed expiry price.</p></div></div>
-  <div id="historyList" class="table-wrap">No verified signals recorded.</div>
-</section>
-
-<section id="analytics" class="panel">
-  <div class="panel-head"><div><h2>Performance & backtesting</h2><p class="muted">Walk-forward analysis; historical results do not predict future outcomes.</p></div><button id="runBacktest">Run backtest</button></div>
-  <div class="metrics"><div><label>Signals</label><b id="totalTrades">0</b></div><div><label>Wins</label><b id="wins">0</b></div><div><label>Losses</label><b id="losses">0</b></div><div><label>Win rate</label><b id="winRate">—</b></div><div><label>Max drawdown</label><b id="drawdown">—</b></div></div>
-  <p id="backtestMessage" class="feed-message">Backtesting requires sufficient verified historical candles.</p>
-</section>
-
-<section id="notifications" class="panel">
-  <div class="panel-head"><div><h2>Notifications</h2><p class="muted">Dashboard notification queue.</p></div><button id="testNotification">Queue test notification</button></div>
-  <div id="notificationList" class="empty-list">No notifications queued.</div>
-</section>
-
-<section id="settings" class="panel">
-  <div class="panel-head"><div><h2>System health</h2><span class="tag gold">LOCAL · READ ONLY</span></div></div>
-  <div id="healthGrid" class="metrics"></div>
-  <p class="help">PocketSignalG reads the chart through Playwright on this PC. It does not request your password, OTP, cookies or session token. REAL and OTC availability depends on the instrument and data actually exposed by Pocket Option. Fundamental/news and AI providers are not connected. Cloud deployment is not enabled.</p>
-</section>
-<footer>POCKETSIGNALG · G ONE GLOBAL · REAL + OTC · 1M · 60-SECOND EXPIRY · SIGNAL-ONLY</footer>
-</main>
-</div>
-<script src="/app.js"></script>
+  <script src="/app.js"></script>
 </body>
 </html>

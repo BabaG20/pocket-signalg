@@ -18,7 +18,8 @@ from credential_store import load_credentials
 ROOT = Path(__file__).resolve().parent
 PROFILE = ROOT / ".pocketoption-browser-profile"
 START_URL = "https://pocketoption.com/en/"
-INGEST_URL = "http://127.0.0.1:8765/api/bridge/ingest"
+import os
+INGEST_URL = os.getenv("POCKETSIGNALG_INGEST_URL", "http://127.0.0.1:8765/api/bridge/ingest")
 
 def log(*parts):
     print(*parts, flush=True)
@@ -189,6 +190,7 @@ def main():
                     process_market_message(response.json(), "http-json")
                 except Exception:
                     return
+            page.on("websocket", on_ws)
             page.on("response", on_response)
             page.on("framenavigated", lambda frame: log("[NAV]", safe_url(frame.url)) if frame == page.main_frame else None)
 

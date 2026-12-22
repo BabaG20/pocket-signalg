@@ -1,0 +1,14 @@
+<resources>
+    <color name="psg_bg">#060913</color>
+    <color name="psg_elev">#0B101D</color>
+    <color name="psg_card">#0F1626</color>
+    <color name="psg_line">#1E293B</color>
+    <color name="psg_text">#E8EEF7</color>
+    <color name="psg_muted">#8B9BB4</color>
+    <color name="psg_green">#10B981</color>
+    <color name="psg_red">#EF4444</color>
+    <color name="psg_blue">#3B82F6</color>
+    <color name="psg_cyan">#38BDF8</color>
+    <color name="psg_amber">#F59E0B</color>
+    <color name="psg_purple">#A855F7</color>
+</resources>
