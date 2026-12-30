@@ -676,15 +676,34 @@ class MainActivity : AppCompatActivity() {
     private fun applyDashboardJson(json: JSONObject) {
         val s = json.optJSONObject("summary") ?: return
         val m = s.optJSONObject("metrics") ?: JSONObject()
+        val ws = json.optJSONObject("ws") ?: JSONObject()
         val bridge = json.optJSONObject("bridge") ?: JSONObject()
         val analysis = json.optJSONObject("analysis") ?: JSONObject()
         val ai = analysis.optJSONObject("ai") ?: JSONObject()
 
         val feedLive = s.optBoolean("feed_live", false)
+        val wsState = ws.optString("state", "SSID_NOT_CONFIGURED")
+        val authExpired = ws.optBoolean("auth_expired", false)
+        val verified = ws.optBoolean("verified_against_chart", false)
+        val freshness = ws.optString("data_freshness", s.optString("data_freshness", "NO_DATA"))
         val bState = bridge.optString("state", "NOT_STARTED")
-        connDot.background = roundedBg(if (feedLive) greenColor else amberColor, 8)
-        connText.text = if (feedLive) "LIVE FEED" else "API ONLINE"
-        val level = if (feedLive) 4 else if (bState == "CONNECTED") 2 else 1
+
+        connDot.background = roundedBg(if (authExpired) redColor else if (feedLive) greenColor else amberColor, 8)
+        connText.text = when {
+            authExpired -> "AUTH EXPIRED"
+            feedLive && verified -> "VERIFIED LIVE"
+            feedLive -> "LIVE FEED"
+            wsState == "AUTHENTICATED" -> "WS AUTH OK"
+            wsState == "CONNECTING" || wsState == "RECONNECTING" -> wsState
+            else -> "API ONLINE"
+        }
+        val level = when {
+            authExpired -> 0
+            feedLive && verified -> 4
+            feedLive -> 3
+            wsState == "AUTHENTICATED" || bState == "CONNECTED" -> 2
+            else -> 1
+        }
         signalBars.forEachIndexed { idx, v ->
             v.setBackgroundColor(
                 when {
@@ -699,9 +718,13 @@ class MainActivity : AppCompatActivity() {
         autoTradingOn = s.optBoolean("auto_trading", false)
         isLiveMode = s.optString("mode", "DEMO") == "LIVE"
         val haltReason = s.optString("halt_reason", "")
-        if (emergencyStopped || (haltReason.isNotBlank() && haltReason != "null")) {
+        if (authExpired || emergencyStopped || (haltReason.isNotBlank() && haltReason != "null")) {
             haltBanner.visibility = View.VISIBLE
-            haltText.text = if (haltReason.isNotBlank() && haltReason != "null") haltReason else "Emergency Stop Active"
+            haltText.text = when {
+                authExpired -> "Pocket Option SSID expired — trading stopped. Update session on server."
+                haltReason.isNotBlank() && haltReason != "null" -> haltReason
+                else -> "Emergency Stop Active"
+            }
         } else {
             haltBanner.visibility = View.GONE
         }
@@ -716,7 +739,7 @@ class MainActivity : AppCompatActivity() {
         statWinRate.text = if (m.isNull("win_rate")) "—" else String.format(Locale.US, "%.1f%%", m.optDouble("win_rate"))
         statWLHint.text = "${m.optInt("wins", 0)}W · ${m.optInt("losses", 0)}L"
         statTotalTrades.text = m.optInt("total_trades", 0).toString()
-        statFeedHint.text = if (feedLive) "Feed live" else "Awaiting feed"
+        statFeedHint.text = if (feedLive) "$freshness · ${if (verified) "Verified" else "Unverified"}" else "WS: ${wsState.replace("_", " ")}"
 
         val chart = json.optJSONObject("chart")
         chartView.updateData(chart, selectedSymbol, selectedTimeframe)

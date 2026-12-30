@@ -116,7 +116,10 @@
             <div class="rsi-box" id="rsiWrap"></div>
 
             <div class="chart-foot">
-              <span>Bridge: <b id="bridgeStatusText">Checking…</b></span>
+              <span>SSID WS: <b id="wsStatusText">NOT CONFIGURED</b></span>
+              <span>Last Candle: <b id="lastCandleText">—</b></span>
+              <span>Freshness: <b id="freshnessText" class="fresh-badge no-data">NO DATA</b></span>
+              <span>Chart Check: <b id="chartVerifyText">UNVERIFIED</b></span>
               <span>Feed Age: <b id="feedAgeText">—</b></span>
               <span>Updated: <b id="updatedAtText">—</b></span>
             </div>
@@ -420,6 +423,25 @@
         <button type="submit" value="close" class="icon-btn" aria-label="Close settings">✕</button>
       </div>
       <p class="muted">No login is required. Broker credentials are kept exclusively inside the backend encrypted vault and never stored in this client or APK.</p>
+      <div class="setting-block">
+        <label for="ssidInput">Pocket Option Session (SSID) — Encrypted Server-Side</label>
+        <input type="password" id="ssidInput" placeholder="Paste authorized SSID or auth JSON (cleared after save)" autocomplete="off">
+        <input type="text" id="wsUrlInput" placeholder="Optional WS URL (default: wss://api-eu.po.market/...)" autocomplete="off">
+        <div class="inline-row">
+          <button type="button" class="btn-blue-sm" id="saveSsidBtn">Save &amp; Connect</button>
+          <button type="button" class="btn-outline-sm" id="disconnectWsBtn">Disconnect</button>
+          <button type="button" class="btn-outline-sm" id="clearSsidBtn">Clear SSID</button>
+        </div>
+        <small class="muted" id="ssidStatusHint">Status: checking…</small>
+      </div>
+      <div class="setting-block">
+        <label for="verifyChartPriceInput">Verify Incoming Price vs Pocket Option Chart</label>
+        <div class="inline-row">
+          <input type="number" step="any" id="verifyChartPriceInput" placeholder="Observed chart price (e.g. 1.04235)">
+          <button type="button" class="btn-outline-sm" id="verifyChartBtn">Verify</button>
+        </div>
+        <small class="muted" id="verifyChartHint">Incoming feed must be verified before enabling LIVE trading.</small>
+      </div>
       <div class="setting-block">
         <label for="apiKeyInput">Optional Backend API Token</label>
         <input type="text" id="apiKeyInput" placeholder="Leave empty for local loopback mode" autocomplete="off">

@@ -30,6 +30,7 @@ from timeframe_resampler import CANONICAL_TIMEFRAMES, normalize_timeframe
 from backtest_engine import run_walk_forward_backtest
 from ai_engine import recommend_parameter_adjustments
 from credential_vault import list_secret_names, store_secret, delete_secret
+from pocketoption_ws import PocketOptionWSManager
 
 HOST = os.environ.get("POCKETSIGNALG_HOST", "127.0.0.1")
 PORT = int(os.environ.get("POCKETSIGNALG_PORT", "8765"))
@@ -39,6 +40,7 @@ ROOT = Path(__file__).resolve().parent
 core.init_db()
 bridge_key()
 worker = TradingWorker(interval_seconds=float(os.environ.get("POCKETSIGNALG_WORKER_INTERVAL", "10")))
+ws_manager = PocketOptionWSManager()
 
 
 def valid_symbol(value: str) -> bool:
@@ -124,6 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             for _ in range(12):  # 60s window before clean reconnect
                 snap = core.dashboard_summary()
                 snap["bridge"] = read_bridge_state()
+                snap["ws"] = ws_manager.status()
                 snap["worker"] = worker.status()
                 line = f"event: snapshot\ndata: {json.dumps(snap, default=str)}\n\n".encode("utf-8")
                 self.wfile.write(line)
@@ -141,6 +144,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if p.path == "/api/health":
             bridge = read_bridge_state()
+            ws_st = ws_manager.status()
             state = core.get_trading_state()
             chosen = selected_symbol() or state.get("selected_symbol") or "EURUSD"
             latest = core.get_candles(chosen, 1)
@@ -149,15 +153,20 @@ class Handler(BaseHTTPRequestHandler):
             live = bool(feed_age is not None and feed_age <= float(core.get_risk_config()["max_feed_age_sec"]))
             self.send_json(200, {
                 "app": "PocketSignalG",
-                "version": "2.0.0",
+                "version": "2.1.0",
                 "timeframe": state.get("selected_timeframe", "M1"),
                 "supported_timeframes": list(CANONICAL_TIMEFRAMES),
                 "expiry_seconds": int(state["expiry_seconds"]),
                 "market_scope": "REAL_AND_OTC",
+                "primary_connection": "POCKET_OPTION_SSID_WS",
                 "execution_mode": state["mode"],
                 "live_env_enabled": exec_eng.live_env_enabled(),
                 "live_data_available": live,
                 "feed_age_seconds": round(feed_age, 1) if feed_age is not None else None,
+                "ws_state": ws_st["state"],
+                "ssid_configured": ws_st["ssid_configured"],
+                "auth_expired": ws_st["auth_expired"],
+                "verified_against_chart": ws_st["verified_against_chart"],
                 "bridge_state": bridge.get("state", "NOT_STARTED"),
                 "bridge_last_event": bridge.get("last_event_at"),
                 "bridge_last_capture": bridge.get("last_capture"),
@@ -165,14 +174,16 @@ class Handler(BaseHTTPRequestHandler):
                 "auto_trading": state["auto_trading"],
                 "api_key_enabled": bool(API_KEY),
                 "worker": worker.status(),
-                "message": "Playwright bridge is read-only. DEMO execution requires fresh validated candles. LIVE trading is locked by default.",
+                "message": "Primary feed is encrypted server-side Pocket Option SSID WebSocket. LIVE trading remains locked until feed accuracy is verified against the Pocket Option chart.",
                 "modules": {
+                    "ssid_websocket": ws_st["state"],
                     "playwright_bridge": bridge.get("state", "NOT_STARTED"),
                     "market_data": "LIVE_VALIDATED_CANDLES" if live else "WAITING_FOR_VERIFIED_CANDLES",
+                    "chart_verification": "VERIFIED" if ws_st["verified_against_chart"] else "UNVERIFIED",
                     "multi_strategy": "11_STRATEGIES_ACTIVE",
                     "ai_engine": "ACTIVE_QUANTITATIVE_ENGINE",
                     "risk_manager": "9_CONTROLS_ACTIVE",
-                    "execution_engine": "LIVE_READY" if (exec_eng.live_env_enabled() and state["live_authorized"]) else "DEMO_ONLY_LIVE_LOCKED",
+                    "execution_engine": "LIVE_READY" if (exec_eng.live_env_enabled() and state["live_authorized"] and ws_st["verified_against_chart"]) else "DEMO_ONLY_LIVE_LOCKED",
                     "backtesting": "WALK_FORWARD_READY",
                     "background_worker": "RUNNING" if worker.status()["running"] else "STOPPED",
                     "credential_vault": "FERNET_ENCRYPTED_READY",
@@ -181,6 +192,9 @@ class Handler(BaseHTTPRequestHandler):
                 },
             })
             return
+
+        if p.path == "/api/ws/status":
+            return self.send_json(200, ws_manager.status())
 
         if p.path == "/api/dashboard":
             state = core.get_trading_state()
@@ -192,8 +206,10 @@ class Handler(BaseHTTPRequestHandler):
             chart = core.get_chart_payload(symbol, tf, limit=90)
             analysis = core.analyse_symbol(symbol, tf)
             bridge = read_bridge_state()
+            ws_st = ws_manager.status()
             self.send_json(200, {
                 "summary": summary,
+                "ws": ws_st,
                 "bridge": {**bridge, "selected_symbol": selected_symbol() or symbol},
                 "chart": chart,
                 "analysis": analysis,
@@ -422,13 +438,50 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("timeframe"):
                 updates["selected_timeframe"] = normalize_timeframe(str(data["timeframe"]))
             core.update_trading_state(**updates)
+            ws_manager.subscribe(symbol)
             return self.send_json(200, {
                 "status": "SELECTED",
                 "symbol": symbol,
                 "display_name": display_name_for(symbol),
                 "market_type": market_type_for(symbol),
-                "instruction": "Select this exact instrument in Pocket Option and keep chart timeframe at 1M.",
+                "instruction": "Subscribed on SSID WebSocket (and Playwright bridge fallback). Keep Pocket Option chart at 1M to verify price accuracy.",
             })
+
+        if p.path == "/api/ws/ssid":
+            raw_ssid = str(data.get("ssid") or "").strip()
+            ws_url = str(data.get("ws_url") or "").strip() or None
+            connect_now = bool(data.get("connect", True))
+            if not raw_ssid:
+                return self.send_json(400, {"error": "SSID value is required."})
+            try:
+                status = ws_manager.configure_session(raw_ssid, ws_url=ws_url, connect_now=connect_now)
+                return self.send_json(200, {"status": "STORED_ENCRYPTED", "ws": status})
+            except Exception as exc:
+                return self.send_json(400, {"error": str(exc)})
+
+        if p.path == "/api/ws/connect":
+            return self.send_json(200, {"ws": ws_manager.start()})
+
+        if p.path == "/api/ws/disconnect":
+            return self.send_json(200, {"ws": ws_manager.stop()})
+
+        if p.path == "/api/ws/subscribe":
+            symbol = str(data.get("symbol") or "").strip()
+            if not valid_symbol(symbol):
+                return self.send_json(400, {"error": "Invalid instrument symbol."})
+            ws_manager.subscribe(symbol)
+            return self.send_json(200, {"status": "SUBSCRIBED", "symbol": symbol, "ws": ws_manager.status()})
+
+        if p.path == "/api/ws/verify-chart":
+            symbol = str(data.get("symbol") or core.get_trading_state().get("selected_symbol") or "EURUSD").strip()
+            try:
+                chart_price = float(data.get("chart_price"))
+                tolerance_pct = float(data.get("tolerance_pct", 0.25))
+            except (TypeError, ValueError):
+                return self.send_json(400, {"error": "Valid numeric chart_price is required."})
+            report = ws_manager.verify_against_chart(symbol, chart_price, tolerance_pct=tolerance_pct)
+            code = 200 if report.get("ok") else 422
+            return self.send_json(code, {**report, "ws": ws_manager.status()})
 
         if p.path == "/api/controls":
             updates = {}
@@ -439,6 +492,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_json(403, {
                             "error": "LIVE trading is locked by default. Set POCKETSIGNALG_ENABLE_LIVE=true on the backend after completing 200+ DEMO trades.",
                             "code": "LIVE_DISABLED",
+                        })
+                    if req_mode == "LIVE" and not ws_manager.status().get("verified_against_chart"):
+                        return self.send_json(403, {
+                            "error": "Verify incoming live data against the actual Pocket Option chart price before enabling LIVE mode.",
+                            "code": "FEED_UNVERIFIED",
                         })
                     if req_mode == "LIVE" and not data.get("live_confirm"):
                         return self.send_json(403, {
@@ -451,6 +509,8 @@ class Handler(BaseHTTPRequestHandler):
                     want_auto = bool(data["auto_trading"])
                     if want_auto and core.get_trading_state()["emergency_stopped"]:
                         return self.send_json(423, {"error": "Reset Emergency Stop before enabling Auto Trading."})
+                    if want_auto and ws_manager.status().get("auth_expired"):
+                        return self.send_json(401, {"error": "Pocket Option SSID session expired. Provide a fresh authorized session first."})
                     updates["auto_trading"] = want_auto
                     if want_auto:
                         updates["halt_reason"] = None
@@ -478,6 +538,7 @@ class Handler(BaseHTTPRequestHandler):
                     sym = str(data["selected_symbol"]).strip()
                     updates["selected_symbol"] = sym
                     set_selected_symbol(sym)
+                    ws_manager.subscribe(sym)
                 state = core.update_trading_state(**updates)
                 core.audit(None, "CONTROLS_UPDATED", json.dumps(updates))
                 return self.send_json(200, state)
@@ -584,6 +645,9 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path)
         if not self._require_api_auth():
             return
+        if p.path == "/api/ws/ssid":
+            status = ws_manager.clear_session()
+            return self.send_json(200, {"status": "CLEARED", "ws": status})
         if p.path.startswith("/api/vault/secret/"):
             name = p.path.split("/api/vault/secret/", 1)[1].strip()
             removed = delete_secret(name)
@@ -595,12 +659,16 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def run_server(host: str = HOST, port: int = PORT):
+    if os.getenv("POCKETSIGNALG_WS_AUTOSTART", "true").strip().lower() in ("1", "true", "yes"):
+        if ws_manager.ssid_configured():
+            ws_manager.start()
     worker.start()
     print(f"PocketSignalG API & dashboard: http://{host}:{port}", flush=True)
     srv = ThreadingHTTPServer((host, port), Handler)
     try:
         srv.serve_forever()
     finally:
+        ws_manager.stop()
         worker.stop()
         srv.server_close()
 

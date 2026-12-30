@@ -1,9 +1,10 @@
-# PocketSignalG — AI Autonomous Trader (v2.0)
+# PocketSignalG — AI Autonomous Trader (v2.1)
 
-Institutional trading terminal, modular 11-strategy engine, quantitative AI intelligence layer, risk-managed execution backend, and native Android APK built inside the existing `BabaG20/pocket-signalg` repository.
+Institutional trading terminal, encrypted SSID Pocket Option WebSocket feed, modular 11-strategy engine, quantitative AI intelligence layer, risk-managed execution backend, and native Android APK built inside the existing `BabaG20/pocket-signalg` repository.
 
 ## Key Features
 
+- **Primary SSID WebSocket Feed (`pocketoption_ws.py`):** Uses an authorized Pocket Option session (`SSID`) encrypted server-side in `credential_vault.py` (Fernet) — never exposed in the APK, frontend, logs, or GitHub. Captures REAL & OTC ticks/candles, aggregates strict completed 1m bars, auto-reconnects with exponential backoff, halts trading immediately on `AUTH_EXPIRED`, and requires explicit verification against the Pocket Option chart (`verify_against_chart`) before reporting `STREAMING_VERIFIED`.
 - **Zero-Login Client:** Dashboard and Android APK open directly into the trading terminal (no login screen, registration, password fields, or auth onboarding).
 - **Institutional Dark Trading Terminal (A–H):**
   - **Header:** Vector logo, live/offline connection pill, 4-bar signal strength meter, Settings modal.

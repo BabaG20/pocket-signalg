@@ -15,13 +15,21 @@ python3 server.py
 
 Open `http://127.0.0.1:8765` directly — **no login screen is required**.
 
-To ingest verified live candles from your logged-in Pocket Option chart (on a desktop with Edge/Chromium):
+### Connect Primary Pocket Option SSID WebSocket (Encrypted Server-Side)
+1. Open the dashboard **⚙ Settings** modal (or call `POST /api/ws/ssid` directly).
+2. Paste your authorized Pocket Option session (`SSID` or `42["auth",{...}]` frame) and click **Save & Connect**.
+   - The SSID is encrypted immediately with Fernet inside the backend vault (`.vault.enc`) and **never** stored in the browser, Android APK, logs, or GitHub.
+   - To supply it via environment variable on a server instead, set `POCKETSIGNALG_SSID` and `POCKETSIGNALG_WS_URL`.
+3. Once live ticks/candles arrive, verify price accuracy against your actual Pocket Option chart using **Verify Incoming Price vs Pocket Option Chart** (or `POST /api/ws/verify-chart`).
+   - Only after verification passes does the status promote to `STREAMING_VERIFIED`.
+   - If the SSID expires, auto-trading stops immediately and the dashboard displays an `AUTH EXPIRED` alert requesting a fresh authorized session.
 
+### Optional Read-Only Playwright Browser Bridge (Fallback)
 ```bash
 python3 pocketoption_browser.py
 ```
 
-> **Security notice:** `pocketoption_browser.py` only reads market frames in memory and sends validated OHLC candles to loopback `/api/bridge/ingest` authenticated with `.bridge-key`. Cookies, tokens, SSIDs, and raw frames are never logged.
+> **Security notice:** Cookies, tokens, SSIDs, and raw frames are redacted and never logged. Do **not** enable `LIVE` trading until incoming feed accuracy is verified against the Pocket Option chart and 200+ live DEMO trades are completed.
 
 ## 2. Cloud / Docker Deployment
 

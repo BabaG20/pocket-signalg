@@ -639,11 +639,14 @@ def analyse_symbol(symbol: str, timeframe: str = "M1", now: float | None = None)
         feed_age_seconds=feed_age,
         max_feed_age=float(get_risk_config()["max_feed_age_sec"]),
     )
+    # Determine actual source provider honestly from stored candles
+    actual_provider = str(raw_1m[-1].get("provider") or "Pocket Option SSID WS")
     return {
         **decision,
         "symbol": symbol,
-        "provider": "Pocket Option Playwright",
+        "provider": actual_provider,
         "feed_age_seconds": round(feed_age, 1),
+        "last_candle_at": float(raw_1m[-1]["close_time"]),
         "news_events": events,
         "ai": ai,
     }
@@ -656,8 +659,18 @@ def dashboard_summary(user_id: int | None = None) -> dict[str, Any]:
     sym = state.get("selected_symbol") or "EURUSD"
     latest = get_candles(sym, 1)
     now = _now()
-    feed_age = max(0.0, now - float(latest[-1]["close_time"])) if latest else None
-    live = bool(feed_age is not None and feed_age <= float(get_risk_config()["max_feed_age_sec"]))
+    max_age = float(get_risk_config()["max_feed_age_sec"])
+    last_candle_at = float(latest[-1]["close_time"]) if latest else None
+    feed_age = max(0.0, now - last_candle_at) if last_candle_at is not None else None
+    live = bool(feed_age is not None and feed_age <= max_age)
+    if feed_age is None:
+        freshness = "NO_DATA"
+    elif feed_age <= max_age * 0.65:
+        freshness = "FRESH"
+    elif feed_age <= max_age:
+        freshness = "AGING"
+    else:
+        freshness = "STALE"
     return {
         "market_scope": "REAL_AND_OTC",
         "timeframe": state.get("selected_timeframe", "M1"),
@@ -676,7 +689,10 @@ def dashboard_summary(user_id: int | None = None) -> dict[str, Any]:
         "selected_timeframe": state.get("selected_timeframe", "M1"),
         "feed_live": live,
         "feed_age_seconds": round(feed_age, 1) if feed_age is not None else None,
+        "last_candle_at": last_candle_at,
+        "data_freshness": freshness,
         "feed_state": "LIVE_VALIDATED" if live else "WAITING_FOR_VERIFIED_CANDLES",
+        "primary_connection": "POCKET_OPTION_SSID_WS",
         "ai_state": "ACTIVE_QUANTITATIVE_ENGINE",
         "fundamental_state": "EVENTS_REQUIRE_CONFIGURED_PROVIDER",
         "execution_mode": "DEMO_READY" if mode == "DEMO" else ("LIVE_AUTHORIZED" if (state["live_env_enabled"] and state["live_authorized"]) else "LIVE_LOCKED"),

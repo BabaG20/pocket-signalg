@@ -270,6 +270,11 @@ html, body {
   color: var(--muted);
 }
 .chart-foot b { color: var(--text); }
+.fresh-badge { padding: 2px 6px; border-radius: 5px; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; }
+.fresh-badge.fresh { background: var(--green-soft); color: var(--green); }
+.fresh-badge.aging { background: rgba(245, 158, 11, 0.16); color: var(--amber); }
+.fresh-badge.stale { background: var(--red-soft); color: var(--red); }
+.fresh-badge.no-data { background: #1e293b; color: var(--muted); }
 
 /* AI Card */
 .ai-card {

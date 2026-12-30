@@ -182,12 +182,13 @@ function renderCandlestickChart(chart) {
 function renderDashboard(payload) {
   const s = payload.summary || {};
   const m = s.metrics || {};
+  const ws = payload.ws || {};
   const bridge = payload.bridge || {};
   const analysis = payload.analysis || {};
   const ai = analysis.ai || {};
   currentState = s;
 
-  updateConnection(true, Boolean(s.feed_live), bridge.state);
+  updateConnection(true, Boolean(s.feed_live), ws.state || bridge.state);
 
   // Account Stats (B)
   $("statBalance").textContent = fmtUsd(s.demo_balance);
@@ -200,24 +201,42 @@ function renderDashboard(payload) {
   $("statWinRate").textContent = m.win_rate != null ? `${Number(m.win_rate).toFixed(1)}%` : "—";
   $("statWL").textContent = `${m.wins || 0}W · ${m.losses || 0}L`;
   $("statTotalTrades").textContent = String(m.total_trades || 0);
-  $("statFeedHint").textContent = s.feed_live ? "Feed live" : "Awaiting feed";
+  const freshness = (ws.data_freshness && ws.data_freshness !== "NO_DATA") ? ws.data_freshness : (s.data_freshness || "NO_DATA");
+  $("statFeedHint").textContent = s.feed_live ? `${freshness} · ${ws.verified_against_chart ? "Verified" : "Unverified"}` : "Awaiting feed";
 
-  // Halt Banner
+  // Halt / Auth-Expired Banner
   const stopped = Boolean(s.emergency_stopped);
+  const authExpired = Boolean(ws.auth_expired);
   const banner = $("haltBanner");
-  if (stopped || s.halt_reason) {
+  if (authExpired || stopped || s.halt_reason) {
     banner.classList.remove("hidden");
-    $("haltBannerText").textContent = s.halt_reason || "Trading halted by risk/emergency control.";
-    $("bannerResetStopBtn").classList.toggle("hidden", !stopped);
+    $("haltBannerText").textContent = authExpired
+      ? "Pocket Option session (SSID) expired — trading stopped. Open Settings to supply a fresh authorized session."
+      : (s.halt_reason || "Trading halted by risk/emergency control.");
+    $("bannerResetStopBtn").classList.toggle("hidden", !stopped || authExpired);
   } else {
     banner.classList.add("hidden");
   }
 
-  // Chart (C)
+  // Chart (C) + Live SSID Feed Telemetry
   renderCandlestickChart(payload.chart);
-  $("bridgeStatusText").textContent = (bridge.state || "NOT_STARTED").replaceAll("_", " ");
-  $("feedAgeText").textContent = s.feed_age_seconds != null ? `${s.feed_age_seconds}s` : "—";
+  const wsStateLabel = (ws.state || "SSID_NOT_CONFIGURED").replaceAll("_", " ");
+  $("wsStatusText").textContent = wsStateLabel;
+  const lastCandleTs = ws.last_candle_at || s.last_candle_at;
+  $("lastCandleText").textContent = lastCandleTs ? new Date(Number(lastCandleTs) * 1000).toLocaleTimeString() : "—";
+  const freshEl = $("freshnessText");
+  freshEl.textContent = freshness.replaceAll("_", " ");
+  freshEl.className = "fresh-badge " + freshness.toLowerCase().replaceAll("_", "-");
+  $("chartVerifyText").textContent = ws.verified_against_chart ? "VERIFIED" : "UNVERIFIED";
+  $("chartVerifyText").style.color = ws.verified_against_chart ? "#10b981" : "#f59e0b";
+  const feedAge = ws.feed_age_seconds != null ? ws.feed_age_seconds : s.feed_age_seconds;
+  $("feedAgeText").textContent = feedAge != null ? `${feedAge}s` : "—";
   $("updatedAtText").textContent = new Date().toLocaleTimeString();
+
+  const ssidHint = $("ssidStatusHint");
+  if (ssidHint) {
+    ssidHint.textContent = `Status: ${wsStateLabel} · Configured: ${ws.ssid_configured ? "YES (encrypted)" : "NO"} · Reconnects: ${ws.reconnect_count || 0}`;
+  }
 
   // AI Analysis Panel (D)
   const rec = (ai.recommendation || "WAIT").toUpperCase();
@@ -614,6 +633,60 @@ function wireEvents() {
       $("settingsFeedback").textContent = "Virtual DEMO balance reset.";
       await loadDashboard();
     } catch (e) { $("settingsFeedback").textContent = e.message; }
+  });
+
+  // Server-side encrypted SSID WebSocket controls (never stored in browser storage)
+  $("saveSsidBtn").addEventListener("click", async () => {
+    const ssid = $("ssidInput").value.trim();
+    const wsUrl = $("wsUrlInput").value.trim();
+    if (!ssid) {
+      $("ssidStatusHint").textContent = "Paste an authorized Pocket Option SSID first.";
+      return;
+    }
+    try {
+      const res = await api("/api/ws/ssid", {
+        method: "POST",
+        body: JSON.stringify({ ssid, ws_url: wsUrl || undefined, connect: true }),
+      });
+      $("ssidInput").value = ""; // Clear immediately from DOM
+      $("ssidStatusHint").textContent = `Stored encrypted server-side. State: ${(res.ws?.state || "CONNECTING").replaceAll("_", " ")}`;
+      await loadDashboard();
+    } catch (e) {
+      $("ssidInput").value = "";
+      $("ssidStatusHint").textContent = e.message;
+    }
+  });
+  $("disconnectWsBtn").addEventListener("click", async () => {
+    try {
+      const res = await api("/api/ws/disconnect", { method: "POST", body: "{}" });
+      $("ssidStatusHint").textContent = `Disconnected (${res.ws?.state || "DISCONNECTED"}).`;
+      await loadDashboard();
+    } catch (e) { $("ssidStatusHint").textContent = e.message; }
+  });
+  $("clearSsidBtn").addEventListener("click", async () => {
+    try {
+      await api("/api/ws/ssid", { method: "DELETE" });
+      $("ssidInput").value = "";
+      $("ssidStatusHint").textContent = "Encrypted SSID removed from server vault.";
+      await loadDashboard();
+    } catch (e) { $("ssidStatusHint").textContent = e.message; }
+  });
+  $("verifyChartBtn").addEventListener("click", async () => {
+    const val = Number($("verifyChartPriceInput").value);
+    if (!Number.isFinite(val) || val <= 0) {
+      $("verifyChartHint").textContent = "Enter the positive price currently shown on your Pocket Option chart.";
+      return;
+    }
+    try {
+      const res = await api("/api/ws/verify-chart", {
+        method: "POST",
+        body: JSON.stringify({ symbol: selectedSymbol, chart_price: val, tolerance_pct: 0.25 }),
+      });
+      $("verifyChartHint").textContent = `${res.verified ? "VERIFIED" : "MISMATCH"}: incoming=${res.incoming_price}, chart=${res.chart_price}, diff=${res.diff_pct}%`;
+      await loadDashboard();
+    } catch (e) {
+      $("verifyChartHint").textContent = e.message;
+    }
   });
 }
 
